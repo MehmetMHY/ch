@@ -93,9 +93,9 @@ ch "What are the key features of Go programming language?"
 - **Unix Piping**: Pipe any command output or file content directly to Ch
 - **Seamless Pipe Output**: Automatically suppresses colors and UI elements when output is piped, perfect for shell pipelines and automation
 - **Smart File Handling**: Load text files, PDFs, Word docs (DOCX/ODT/RTF), spreadsheets (XLSX/CSV), and directories. Images are sent natively to vision models; loading with image sending off or in print-only mode supports OCR text extraction
-- **Native Image Input**: Attach PNG, JPEG, GIF, and WebP images through `!l` or `-l` with a prompt. Manage individual images with `!i`, or pause/resume image sending with `!i off` / `!i on`
+- **Native Image Input**: Attach PNG, JPEG, GIF, and WebP images through `/l` or `-l` with a prompt. Manage individual images with `/i`, or pause/resume image sending with `/i off` / `/i on`
 - **Advanced Export**: Interactive chat export with fzf selection and editor integration, with custom filename support (`>custom`) across all export and codedump flows
-- **Raw Session Export**: Choose **raw export** in `!e` to save the current chat as resumable session JSON in the current directory, keeping its session filename or using a name supplied with `!e snapshot.json`
+- **Raw Session Export**: Choose **raw export** in `/e` to save the current chat as resumable session JSON in the current directory, keeping its session filename or using a name supplied with `/e snapshot.json`
 - **AI-Suggested Filenames**: When exporting, the current model proposes short snake_case filenames based on chat context. Configurable and fully optional, with a graceful fallback to the deterministic hash-based names.
 - **Code Block Export**: Extract and save markdown code blocks with proper file extensions
 - **Session State Viewer**: Check current session details like model, platform, session file, and token usage
@@ -264,14 +264,14 @@ For persistent configuration, create `~/.ch/config.json` to override default set
 - `save_all_sessions` - Save all sessions with timestamps instead of overwriting the latest (default: false). When enabled, each session gets a unique timestamped file plus a small latest-session pointer list for fast `ch -c`; when disabled, only the latest session is kept
 - `show_thinking` - Show/hide model thinking/reasoning tokens (default: true). When enabled, thinking content is displayed in gray before the response. Supports `reasoning_content`, `reasoning` (Ollama), and `<think>` tag formats. In streaming mode, thinking is display-only and is stripped from the saved final assistant response.
 - `slow_model_patterns` - List of regex patterns for models that should use non-streaming mode with a loading animation (default: empty). Example: `["^o\\d+", "^gpt-5$"]`
-- `shallow_load_dirs` - Directories to load with only 1-level depth for `!l` and `!e` operations (default: major system directories like `/`, `/home/`, `/usr/`, `$HOME`, etc.). Set to `[]` to disable.
-- `ai_name_enable` - Enable AI-suggested filenames in `!e` turn, block, and manual export modes (default: false). When true, the current model is asked to propose short snake_case filenames before each export filename prompt.
+- `shallow_load_dirs` - Directories to load with only 1-level depth for `/l` and `/e` operations (default: major system directories like `/`, `/home/`, `/usr/`, `$HOME`, etc.). Set to `[]` to disable.
+- `ai_name_enable` - Enable AI-suggested filenames in `/e` turn, block, and manual export modes (default: false). When true, the current model is asked to propose short snake_case filenames before each export filename prompt.
 - `ai_name_char_threshold` - Minimum non-system chat content (in characters) before AI-suggested filenames are generated (default: 500). Below this, the AI naming step is skipped.
 - `ai_name_count` - Number of AI-suggested filename candidates to request per export (default: 8).
 - `ai_name_timeout_seconds` - Cancel the AI naming request after this many seconds and fall back to the hash list (default: 15).
 - `ai_name_prompt` - Instruction sent to the model when generating filename suggestions. Use `{count}` as a placeholder for `ai_name_count`. The default asks for output as a single fenced `text` code block.
 - `reasoning_effort` - Default reasoning effort sent as root-level `reasoning_effort` in chat-completions requests (default: empty, which omits the parameter and preserves the provider default). Supported values are model-specific and discovered from [Models.dev](https://models.dev/) metadata. Example: `"high"`
-- `reasoning_effort_overrides` - Ordered model-specific reasoning defaults. Each entry has a regex `pattern` and an `effort`; the first matching pattern wins. Use `"default"` to omit `reasoning_effort` for matching models. A CLI `-r` or explicit `!r` choice takes precedence and is saved with the session; otherwise, a match overrides `reasoning_effort` for that model and switching to a non-matching model restores the configured/session preference. For example, `{"pattern":"(?i)gpt.*search","effort":"default"}` matches model IDs containing `gpt` followed by `search`, regardless of case.
+- `reasoning_effort_overrides` - Ordered model-specific reasoning defaults. Each entry has a regex `pattern` and an `effort`; the first matching pattern wins. Use `"default"` to omit `reasoning_effort` for matching models. A CLI `-r` or explicit `/r` choice takes precedence and is saved with the session; otherwise, a match overrides `reasoning_effort` for that model and switching to a non-matching model restores the configured/session preference. For example, `{"pattern":"(?i)gpt.*search","effort":"default"}` matches model IDs containing `gpt` followed by `search`, regardless of case.
 - `reasoning_effort_switch` - Interactive command key for reasoning effort selection (default: `!r`)
 - `image_control` - Interactive command key for managing native images (default: `!i`)
 - `image_max_size_mb` - Maximum size per native image in MiB (default: 10)
@@ -279,7 +279,7 @@ For persistent configuration, create `~/.ch/config.json` to override default set
 - `models_dev_enabled` - Enable/disable network lookups to [Models.dev](https://models.dev/) for reasoning-effort and image-input capabilities (default: true). With no available metadata, reasoning values and image capabilities are unverified; `>state` labels an unverified reasoning effort as `high (unverified)`. Existing cached metadata may still be used when network lookups are disabled
 - `models_dev_refresh_hours` - Cache refresh interval in hours for the Models.dev catalog (default: 24). Set to 168 for weekly refresh
 - `compress_history` - Interactive command key for compressing conversation history (default: `!z`)
-- `compress_min_tokens` - Minimum token count in the active context before `!z` will fire (default: 4000). Below this threshold compression is skipped
+- `compress_min_tokens` - Minimum token count in the active context before `/z` will fire (default: 4000). Below this threshold compression is skipped
 - Plus all other configuration options using snake_case JSON field names
 
 For a complete list of all configuration options and their defaults, see [internal/config/config.go](./internal/config/config.go). Environment variables take precedence over the config file for default platform and model, while `~/.ch/config.json` provides a convenient way to customize Ch without setting environment variables for each session.
@@ -335,7 +335,7 @@ ch -d ./src
 # same as above using the long-form flag
 ch --dump ./src
 
-# codedump with fzf filename picker (>custom for a new name, same as !e)
+# codedump with fzf filename picker (>custom for a new name, same as /e)
 ch -b ./src
 
 # codedump with an explicit output filename
@@ -409,59 +409,63 @@ When restoring a session, context-load summaries such as `Loaded: notes.txt` app
 
 When in interactive mode (`ch`), use these commands:
 
-- **`!q`** - exit interface
-- **`!h`** - help page
+Ch commands use `/`; existing `!` forms such as `!m` continue to work. Aliases follow configured command names: if `model_switch` is `!model`, both `!model` and `/model` work, and `/m` is no longer the model command. Explicitly configured bindings take precedence if an alias conflicts. The same command handling applies to standalone direct queries and piped input. With default bindings, unrecognized slash-prefixed text is sent as a prompt, not executed as a shell command.
+
+The default shell shortcuts remain distinct: `!` and `!!` run or record shell commands, while `/`, `//`, and `//x` are not shell shortcuts. The named `/x` command is also an alias for `!x`.
+
+- **`/q`** - exit interface
+- **`/h`** - help page
 - **`>state`** - help page option that shows current state. When session saving is active, it includes the session filename.
-- **`!c`** - clear chat history and loaded images, preserving the current `!i on/off` image-sending setting
-- **`!b`** - backtrack messages
-- **`!t [buff]`** - text editor mode; recall saved text with the Up arrow
+- **`/c`** - clear chat history and loaded images, preserving the current `/i on/off` image-sending setting
+- **`/b`** - backtrack messages
+- **`/t [buff]`** - text editor mode; recall saved text with the Up arrow
 - **`\`** - multi-line mode (exit with `\`)
-- **`!m`** - switch models
-- **`!o`** - select from all models
-- **`!p`** - switch platforms
-- **`!r [effort]`** - set reasoning effort (or fzf pick if no argument). Use `default` to omit the parameter. Supported values are filtered per model using Models.dev metadata
-- **`!l [file/dir]`** - load files/dirs. A file path loads directly; a directory opens the file picker. Images are loaded as native attachments; with `!i off`, OCR text is also added when available
-- **`!i [on|off]`** - manage images. With no argument, use fzf to select images to toggle enabled/disabled (Tab selects multiple, Enter toggles selected entries). `off` pauses all image sending; `on` resumes sending individually enabled images
-- **`!a [filter]`** - search and load sessions (filters: 1d, 1w, 1m, 1y, exact, <epoch>, <range>). With `save_all_sessions=true`, new messages after `!a` are saved to a new forked session file instead of overwriting the loaded one.
+- **`/m`** - switch models
+- **`/o`** - select from all models
+- **`/p`** - switch platforms
+- **`/r [effort]`** - set reasoning effort (or fzf pick if no argument). Use `default` to omit the parameter. Supported values are filtered per model using Models.dev metadata
+- **`/l [file/dir]`** - load files/dirs. A file path loads directly; a directory opens the file picker. Images are loaded as native attachments; with `/i off`, OCR text is also added when available
+- **`/i [on|off]`** - manage images. With no argument, use fzf to select images to toggle enabled/disabled (Tab selects multiple, Enter toggles selected entries). `off` pauses all image sending; `on` resumes sending individually enabled images
+- **`/a [filter]`** - search and load sessions (filters: 1d, 1w, 1m, 1y, exact, <epoch>, <range>). With `save_all_sessions=true`, new messages after `/a` are saved to a new forked session file instead of overwriting the loaded one.
 - **`!x`** / **`!`** - record shell session; run a command with `!x cmd`, `! cmd`, or `!cmd` (no space)
 - **`!!x`** / **`!!`** - record shell session (output not saved to history); run a command with `!!x cmd`, `!! cmd`, or `!!cmd` (no space)
-- **`!s [url]`** - scrape URL(s) or from history
-- **`!w [query]`** - web search or from history
-- **`!d`** - generate codedump
-- **`!z`** - compress conversation history. Summarizes the active context into a dense continuation summary, reducing token usage for future prompts while preserving the full transcript for exports, search, and session files. Uses map-reduce chunking for oversized conversations with parallel summarization. Ctrl+C cancels safely without mutating state
-- **`!e [file]`** - export chat(s) using turn, block, manual, or raw session JSON export. Surrounding quotes (`"`/`'`) are stripped, so `!e "hi.txt"` saves as `hi.txt`
-- **`!y`** - add to clipboard
+- **`/s [url]`** - scrape URL(s) or from history
+- **`/w [query]`** - web search or from history
+- **`/d`** - generate codedump
+- **`/z`** - compress conversation history. Summarizes the active context into a dense continuation summary, reducing token usage for future prompts while preserving the full transcript for exports, search, and session files. Uses map-reduce chunking for oversized conversations with parallel summarization. Ctrl+C cancels safely without mutating state
+- **`/e [file]`** - export chat(s) using turn, block, manual, or raw session JSON export. Surrounding quotes (`"`/`'`) are stripped, so `/e "hi.txt"` saves as `hi.txt`
+- **`/y`** - add to clipboard
 - **`cc`** - quick copy latest response
 - **`ctrl+c`** - clear prompt input. At a custom export filename prompt, cancels the export and returns to interactive mode.
 - **`ctrl+d`** - exit completely
 
-After saving and exiting `!t`, the complete prompt is added to the current run's input history as one entry, preserving line breaks. Press the Up arrow at `user:` to recall, edit, or resend it, including after a failed or cancelled request or after changing settings with `!r` or `!m`. Multiline prompts remain editable inline, with newline-aware redraws when editing or navigating history. `!t buff` also remembers its saved text, while only loading it into context. Input recall works with session saving disabled and with `-n`; it does not require a successful response. Empty input or an editor error adds no text to input history.
+After saving and exiting `/t`, the complete prompt is added to the current run's input history as one entry, preserving line breaks. Press the Up arrow at `user:` to recall, edit, or resend it, including after a failed or cancelled request or after changing settings with `/r` or `/m`. Multiline prompts remain editable inline, with newline-aware redraws when editing or navigating history. `/t buff` also remembers its saved text, while only loading it into context. Input recall works with session saving disabled and with `-n`; it does not require a successful response. Empty input or an editor error adds no text to input history.
 
 ### Advanced Features
 
-**Native Images (`!l`, `-l`, and `!i`):**
+**Native Images (`/l`, `-l`, and `/i`):**
 
 ```text
-!l screenshot.png
+/l screenshot.png
 What is wrong with this layout?
-!i off
-!m a-text-only-model
+/i off
+/m a-text-only-model
 Continue using our earlier discussion.
-!m a-vision-model
-!i on
+/m a-vision-model
+/i on
 Look at the screenshot again.
 ```
 
 - PNG, JPEG, GIF, and WebP files are captured when loaded. Limits default to 10 MiB per image and 40 MiB total per session/request, configurable with `image_max_size_mb` and `image_max_total_size_mb` in `~/.ch/config.json`. Use positive whole numbers; omitted options or `0` use the defaults. MiB means 1,048,576 bytes. File contents determine the MIME type. Convert BMP/TIFF images to a supported format for native input. Providers may impose stricter size, format, or animation restrictions.
-- `!l` and `ch -l image.png "prompt"` send the actual image bytes. Native image input works without Tesseract and in non-CGO builds. `ch -l image.png` without a prompt continues to print metadata/OCR text and does not make an AI request.
-- Set `!i off` before loading an image to add its OCR text to context while keeping the native attachment for later `!i on`. OCR requires a CGO-enabled build with Tesseract available. If OCR is unavailable or fails, Ch warns and retains the image without extracted text; images with no detected text still load normally. Pausing images already loaded does not extract text retroactively: reload them with sending off to run OCR. Extracted text remains in context after image sending resumes and is preserved in saved sessions. This also applies to `-l` with a prompt when continuing a session saved with image sending off.
+- `/l` and `ch -l image.png "prompt"` send the actual image bytes. Native image input works without Tesseract and in non-CGO builds. `ch -l image.png` without a prompt continues to print metadata/OCR text and does not make an AI request.
+- Set `/i off` before loading an image to add its OCR text to context while keeping the native attachment for later `/i on`. OCR requires a CGO-enabled build with Tesseract available. If OCR is unavailable or fails, Ch warns and retains the image without extracted text; images with no detected text still load normally. Pausing images already loaded does not extract text retroactively: reload them with sending off to run OCR. Extracted text remains in context after image sending resumes and is preserved in saved sessions. This also applies to `-l` with a prompt when continuing a session saved with image sending off.
 - Other documents retain their existing text-extraction behavior. Image URLs are not native attachments; URL loading retains its existing scraping behavior.
-- Images remain in context for follow-up questions and are resent with subsequent requests until disabled, backtracked past their load, or cleared. `!i off` pauses sending without deleting images; `!i on` respects each image's individual enabled/disabled setting. The picker changes individual settings even while global sending is off.
-- `!c` removes loaded images and conversation history but preserves the global image-sending setting. After `!i off`, clearing history and loading another image keeps image sending off until you use `!i on`.
-- Known text-only models are rejected before sending enabled images, with instructions to use `!i off` or switch models. Missing capability metadata permits an unverified image attempt on supported transports. Provider errors preserve loaded images, so you can change settings and retry. There is no automatic OCR fallback or model switching.
+- Images remain in context for follow-up questions and are resent with subsequent requests until disabled, backtracked past their load, or cleared. `/i off` pauses sending without deleting images; `/i on` respects each image's individual enabled/disabled setting. The picker changes individual settings even while global sending is off.
+- `/c` removes loaded images and conversation history but preserves the global image-sending setting. After `/i off`, clearing history and loading another image keeps image sending off until you use `/i on`.
+- Known text-only models are rejected before sending enabled images, with instructions to pause image sending or switch models. Missing capability metadata permits an unverified image attempt on supported transports. Provider errors preserve loaded images, so you can change settings and retry. There is no automatic OCR fallback or model switching.
 - Image transport is enabled for Ch's OpenAI, OpenRouter, Groq, Anthropic, xAI, Ollama, Together, Google, and Mistral chat-completions endpoints, subject to the selected model's capabilities. DeepSeek, Amazon Bedrock, and custom platforms are not enabled by default. For a compatible custom endpoint, set `"image_input": true` in that platform's configuration; `false` disables image transport. This override controls the endpoint transport, not the model's advertised capabilities.
 - With session saving enabled, captured image bytes are stored once in the session JSON, alongside references from history. Continued sessions work even if the original file moves or is deleted. Global and individual image settings persist. `-n` / `--no-history` prevents session saving for the run.
-- `!z` compresses textual context while retaining original image attachments. The text summarizer is explicitly told that image pixels are not part of its transcript. Disabling an image removes its payload from future requests, but does not erase information already present in replies or summaries.
+- `/z` compresses textual context while retaining original image attachments. The text summarizer is explicitly told that image pixels are not part of its transcript. Disabling an image removes its payload from future requests, but does not erase information already present in replies or summaries.
 - `>state` shows active/total image counts and active image size, for example `images: 1/1 active (0.15 MB)`. Size uses decimal MB (1,000,000 bytes), rounded to at most two decimal places with trailing zeros removed. Positive sizes display at least `0.01 MB`; no active image bytes display `0 MB`. Text-token estimates do not include image token usage. Text exports include image filenames/markers, not binary payloads. Auxiliary filename-suggestion requests remain text-only.
 
 For example, to raise Ch's limits to 20 MiB per image and 80 MiB total, add these settings to `~/.ch/config.json` and start a new Ch process:
@@ -473,7 +477,7 @@ For example, to raise Ch's limits to 20 MiB per image and 80 MiB total, add thes
 }
 ```
 
-These limits also apply when sending images restored from sessions. Changing them does not delete saved images; disable images with `!i` or raise the limits if a continued session exceeds the configured sending limits.
+These limits also apply when sending images restored from sessions. Changing them does not delete saved images; disable images with `/i` or raise the limits if a continued session exceeds the configured sending limits.
 
 **Code Export (`-e` flag):**
 
@@ -481,7 +485,7 @@ These limits also apply when sending images restored from sessions. Changing the
 - Saves with proper file extensions
 - Supports 25+ languages and file types
 
-**Interactive Export (`!e` and `!e [file]`):**
+**Interactive Export (`/e` and `/e [file]`):**
 
 Offers four modes for exporting chat history:
 
@@ -490,11 +494,11 @@ Offers four modes for exporting chat history:
 3.  **manual export**: Allows you to select specific chat entries, which are then combined into a single file for you to edit and save manually. Also benefits from the smart file-saving interface.
 4.  **raw export**: Saves the complete current chat in Ch's resumable session JSON format directly to the directory where you launched Ch. Keeps the current session's filename (for example, `ch_session_1793508174.json` or `ch_session_latest.json`); if the chat has no session filename yet, uses `ch_session_<timestamp>.json`. No editor, filename picker, or AI naming request is involved.
 
-Optional: Provide a filename (`!e output.txt`) to skip the file selection step and save directly to that file.
+Optional: Provide a filename (`/e output.txt`) to skip the file selection step and save directly to that file.
 
 **Raw Session JSON:**
 
-Use `!e` and select **raw export** as a shortcut for copying your session out of `~/.ch/tmp/`. To choose a different name, enter `!e snapshot.json` and select **raw export**. The snapshot includes the full history, loaded context, model/platform/base URL, reasoning effort, compression summaries, captured images, and image settings. It reflects the current chat, including changes since the last automatic save.
+Use `/e` and select **raw export** as a shortcut for copying your session out of `~/.ch/tmp/`. To choose a different name, enter `/e snapshot.json` and select **raw export**. The snapshot includes the full history, loaded context, model/platform/base URL, reasoning effort, compression summaries, captured images, and image settings. It reflects the current chat, including changes since the last automatic save.
 
 On success, Ch prints `exported to <full path>` in yellow, matching the other interactive export confirmations.
 
@@ -507,11 +511,11 @@ Every filename selection step in the export flows (turn, block, manual, and `-e`
 - **`>custom`**: Select the `>custom` entry at the top of the fzf list, then type a filename when prompted and press Enter. Press `Ctrl+C` or `Ctrl+D` at the filename prompt to cancel the export and return to interactive mode.
 - **Enter**: Selects/overwrites the highlighted list item. This is how you overwrite an existing file (files already in the directory are listed and marked `[w]`).
 
-New filenames are entered only through `>custom`; typing a query that matches nothing cancels the export instead of creating a file, so a fuzzy near-match never silently overwrites the wrong file. Custom names preserve spaces, uppercase, dots, and dashes as typed; path separators (`/`) are stripped so the file stays in the current directory. No extension is auto-appended, so include one if you want one (e.g. `my notes.txt`). Blank filename input, `Ctrl+C`, and `Ctrl+D` cancel the export without exiting Ch. When a filename is passed directly to `!e`, surrounding quotes are stripped (`!e "hi.txt"` saves as `hi.txt`).
+New filenames are entered only through `>custom`; typing a query that matches nothing cancels the export instead of creating a file, so a fuzzy near-match never silently overwrites the wrong file. Custom names preserve spaces, uppercase, dots, and dashes as typed; path separators (`/`) are stripped so the file stays in the current directory. No extension is auto-appended, so include one if you want one (e.g. `my notes.txt`). Blank filename input, `Ctrl+C`, and `Ctrl+D` cancel the export without exiting Ch. When a filename is passed directly to `/e`, surrounding quotes are stripped (`/e "hi.txt"` saves as `hi.txt`).
 
 **AI-Suggested Filenames:**
 
-When you reach a filename selection step in `!e` turn, block, or manual export, Ch asks the currently selected model to propose a few short, `snake_case` filenames that summarize what's being saved. The model receives the full chat history plus the content being exported, so the suggestions are context-aware. AI suggestions appear at the top of the fzf list (always with a `.txt` extension), followed by the regular `ch_<hash>.<ext>` options and existing files in the directory.
+When you reach a filename selection step in `/e` turn, block, or manual export, Ch asks the currently selected model to propose a few short, `snake_case` filenames that summarize what's being saved. The model receives the full chat history plus the content being exported, so the suggestions are context-aware. AI suggestions appear at the top of the fzf list (always with a `.txt` extension), followed by the regular `ch_<hash>.<ext>` options and existing files in the directory.
 
 Behavior notes:
 
@@ -535,30 +539,30 @@ Configurable via `~/.ch/config.json`. Example showing how to enable AI naming wi
 
 AI-suggested filenames are disabled by default. Set `ai_name_enable` to `true` in your config to enable them. Use `{count}` as a placeholder in `ai_name_prompt` to substitute `ai_name_count` at request time.
 
-**URL Scraping (`!s` and `-l` with URLs):**
+**URL Scraping (`/s` and `-l` with URLs):**
 
 - Supports regular web pages and YouTube videos
 - Extracts clean text content from web pages using a built-in parser
 - YouTube videos include metadata and subtitle extraction via yt-dlp. Subtitles are compacted (cue numbers, milliseconds, and blank lines stripped; `>>` speaker markers preserved) to reduce token usage without losing transcript content.
-- Multiple URL support: `!s https://site1.com https://site2.com`
-- Interactive URL selection: When called without arguments (`!s`), scans chat history for all URLs, removes duplicates, and presents them via fzf for multi-selection with tab key
+- Multiple URL support: `/s https://site1.com https://site2.com`
+- Interactive URL selection: When called without arguments (`/s`), scans chat history for all URLs, removes duplicates, and presents them via fzf for multi-selection with tab key
 - Integrated with file loading: `ch -l https://example.com`
 
-**Web Search (`!w`):**
+**Web Search (`/w`):**
 
 - Built-in Brave Search integration via the Brave Search API
 - Requires `BRAVE_API_KEY` to be set in your environment variables
-- Usage: `!w "search query"` or `!w` to select a sentence from chat history
+- Usage: `/w "search query"` or `/w` to select a sentence from chat history
 - Results are automatically added to conversation context
 - No need for external tools, but requires an API key
 
-**Clipboard Copy (`!y`):**
+**Clipboard Copy (`/y`):**
 
 - Four copy modes: **turn copy** (select individual prompts and responses), **block copy** (extract code blocks), **manual copy** (select responses with editor), **link copy** (select URLs)
 - Use `>all` option at the top of any list to quickly select everything
 - Edit content in your preferred editor before copying (manual mode)
 - Cross-platform clipboard support (macOS, Linux, Android/Termux, Windows)
-- Usage: `!y` then select mode and items to copy
+- Usage: `/y` then select mode and items to copy
 
 ### Web Content Interaction
 
@@ -624,9 +628,9 @@ Ch supports multiple AI platforms with seamless switching:
 Switch platforms during conversation:
 
 ```bash
-!p groq
-!p anthropic
-!m gpt-4o
+/p groq
+/p anthropic
+/m gpt-4o
 ```
 
 **Multi-Region Platforms:**
@@ -634,7 +638,7 @@ Switch platforms during conversation:
 Some platforms like Amazon Bedrock support multiple regions. When switching to a multi-region platform, you'll be prompted to select a region before choosing a model:
 
 ```bash
-!p amazon
+/p amazon
 # Prompts: region: (select from 22 AWS regions)
 # Prompts: model: (select from available models in that region)
 ```
@@ -807,13 +811,13 @@ go install golang.org/x/vuln/cmd/govulncheck@latest
 
 These commands replace the scanner binaries in `GOBIN` (or `GOPATH/bin` by default) without changing Ch's module dependencies. If the latest tools still do not support the new Go release, use a supported Go toolchain for scanning until the tools add support. A scanner compatibility failure means the scan is incomplete.
 
-Use the latest security-patched release of the supported Go branch. Currently, `gosec` v2.29.0 cannot read Go 1.27 export data; use Go 1.26.10 for the supported fallback:
+Use the latest security-patched release of the supported Go branch. Currently, `gosec` v2.29.0 cannot read Go 1.27 export data; use Go 1.26.11 for the supported fallback:
 
 ```bash
-GOTOOLCHAIN=go1.26.10 bash install.sh -k
+GOTOOLCHAIN=go1.26.11 bash install.sh -k
 ```
 
-This selects Go only for that command, downloading the toolchain if needed. It does not change your default Go installation or pin the project. Avoid falling back to Go 1.26.9 or earlier: current vulnerability checks flag standard-library issues fixed in Go 1.26.10.
+This selects Go only for that command, downloading the toolchain if needed. It does not change your default Go installation or pin the project. Avoid falling back to Go 1.26.10 or earlier: current vulnerability checks flag standard-library issues fixed in Go 1.26.11.
 
 Git hooks are local Git configuration, so they are not activated just by cloning the repository. Run `./install.sh --dev-setup` (or `make install-hooks`) once in each checkout where you want commits to be blocked by the fast security gate.
 

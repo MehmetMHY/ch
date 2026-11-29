@@ -24,8 +24,11 @@ import (
 // These tests use the actual CLI in a PTY and interpret its ANSI output. Merely
 // checking Readline's returned string cannot detect cursor/erase corruption.
 func TestEditorHistoryTerminalRendering(t *testing.T) {
-	for _, size := range []struct{ width, rows int }{{40, 80}, {100, 80}, {40, 12}} {
-		t.Run(fmt.Sprintf("%dx%d", size.width, size.rows), func(t *testing.T) {
+	for _, size := range []struct {
+		width, rows int
+		prefix      string
+	}{{40, 80, "!"}, {100, 80, "!"}, {40, 12, "!"}, {80, 24, "/"}} {
+		t.Run(fmt.Sprintf("%dx%d/%s", size.width, size.rows, size.prefix), func(t *testing.T) {
 			width, rows := size.width, size.rows
 			home := t.TempDir()
 			const prompt = "History of atomic theory\n\tMain article: History of atomic theory\n\nThe word atom is derived from the ancient Greek word Atomos, which means uncuttable. Modern atomic theory is based on scientific evidence.\n\nPhilosophy\n\tMain article: Atomism\n\nPreserve café, 日本語, blank lines, and indentation.\nEnd of saved prompt."
@@ -131,11 +134,11 @@ func TestEditorHistoryTerminalRendering(t *testing.T) {
 				}
 			}
 			waitFor("initial prompt", func(s string) bool { return strings.HasSuffix(s, "user:") })
-			send("!t\r")
+			send(size.prefix + "t\r")
 			waitFor("provider error", func(s string) bool {
 				return strings.Contains(strings.ReplaceAll(s, "\n", ""), "reasoning_effort") && strings.HasSuffix(s, "user:")
 			})
-			send("!r default\r")
+			send(size.prefix + "r default\r")
 			waitFor("corrected setting", func(s string) bool {
 				return strings.Contains(s, "reasoning: default") && strings.HasSuffix(s, "user:")
 			})
@@ -157,7 +160,7 @@ func TestEditorHistoryTerminalRendering(t *testing.T) {
 			send("\x7ft\x1b[C")
 			waitFor("restored text and cursor", func(s string) bool { return s == before })
 			send("\x1b[B")
-			waitFor("Down to setting", func(s string) bool { return strings.HasSuffix(s, "user: !r default") })
+			waitFor("Down to setting", func(s string) bool { return strings.HasSuffix(s, "user: "+size.prefix+"r default") })
 			send("\x1b[A")
 			waitFor("Up restores the same screen", func(s string) bool { return s == before })
 			for _, cols := range []int{70, width} {

@@ -30,6 +30,320 @@ import (
 // of rebuilding it for every exec-based test.
 var testBinPath string
 
+func TestResolveCommandAlias(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	cfg := chconfig.DefaultConfig()
+	const argument = ` /tmp/My File.txt "https://example.com/a/b?q=!x"`
+	for _, tc := range []struct {
+		key       string
+		arguments bool
+	}{
+		{cfg.ExitKey, false},
+		{cfg.HelpKey, false},
+		{cfg.ClearHistory, false},
+		{cfg.ModelSwitch, true},
+		{cfg.PlatformSwitch, true},
+		{cfg.AllModels, false},
+		{cfg.ReasoningEffortSwitch, true},
+		{cfg.ImageControl, true},
+		{cfg.LoadFiles, true},
+		{cfg.CodeDump, false},
+		{cfg.ShellRecord, true},
+		{cfg.EditorInput, true},
+		{cfg.ExportChat, true},
+		{cfg.Backtrack, false},
+		{cfg.AnswerSearch, true},
+		{cfg.ScrapeURL, true},
+		{cfg.WebSearch, true},
+		{cfg.CopyToClipboard, false},
+		{cfg.CompressHistory, false},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			alias := "/" + tc.key[1:]
+			if got := resolveCommandAlias(alias, cfg); got != tc.key {
+				t.Fatalf("alias %q resolved to %q, want %q", alias, got, tc.key)
+			}
+			want := alias + argument
+			if tc.arguments {
+				want = tc.key + argument
+			}
+			if got := resolveCommandAlias(alias+argument, cfg); got != want {
+				t.Fatalf("argument form resolved to %q, want %q", got, want)
+			}
+			for _, input := range []string{tc.key, tc.key + argument} {
+				if got := resolveCommandAlias(input, cfg); got != input {
+					t.Fatalf("configured input changed: %q -> %q", input, got)
+				}
+			}
+		})
+	}
+	for _, input := range []string{
+		"", "/", "//", "//x", "/!x", "/!!x", "!", "!!", "!!x", "!!x printf test",
+		"!printf test", "!!printf test", "/printf test", "/ echo test", "/usr/local/bin/tool",
+		"/m/path", "/models", "/m\tmodel", "/m\nmodel", "please use /m", "cc", "/cc", "\\", ">state", "/state", "help", "/help",
+	} {
+		t.Run("unchanged_"+input, func(t *testing.T) {
+			if got := resolveCommandAlias(input, cfg); got != input {
+				t.Fatalf("ordinary text or shell syntax changed: %q -> %q", input, got)
+			}
+		})
+	}
+}
+
+func TestResolveCommandAliasCustomBindings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, tc := range []struct {
+		name      string
+		configure func(*types.Config)
+		input     string
+		want      string
+	}{
+		{"renamed command", func(c *types.Config) { c.ModelSwitch = "!model" }, "/model vendor/model", "!model vendor/model"},
+		{"old alias stays removed", func(c *types.Config) { c.ModelSwitch = "!model" }, "/m", "/m"},
+		{"reverse alias", func(c *types.Config) { c.ModelSwitch = "/model" }, "!model vendor/model", "/model vendor/model"},
+		{"slash binding unchanged", func(c *types.Config) { c.ModelSwitch = "/model" }, "/model vendor/model", "/model vendor/model"},
+		{"plain binding", func(c *types.Config) { c.ModelSwitch = "model" }, "/model", "/model"},
+		{"disabled binding", func(c *types.Config) { c.ModelSwitch = "" }, "/m", "/m"},
+		{"explicit command wins", func(c *types.Config) { c.ClearHistory = "/m" }, "/m", "/m"},
+		{"explicit key reserves invalid argument form", func(c *types.Config) { c.ClearHistory = "/m" }, "/m anything", "/m anything"},
+		{"reverse collision", func(c *types.Config) { c.ModelSwitch = "/m"; c.ClearHistory = "!m" }, "!m", "!m"},
+		{"quick copy collision", func(c *types.Config) { c.QuickCopyLatest = "/m" }, "/m", "/m"},
+		{"silent shell collision", func(c *types.Config) { c.ShellRecordSilent = "/m" }, "/m printf test", "/m printf test"},
+		{"custom silent shell", func(c *types.Config) { c.ShellRecordSilent = "!quiet" }, "/quiet printf test", "!quiet printf test"},
+		{"shell shortcut collision", func(c *types.Config) { c.ShellOption = "/m" }, "/m printf test", "/m printf test"},
+		{"multiline collision", func(c *types.Config) { c.MultiLine = "/m" }, "/m", "/m"},
+		{"double bang binding is not aliased", func(c *types.Config) { c.ModelSwitch = "!!model" }, "/!model", "/!model"},
+		{"double slash binding is not aliased", func(c *types.Config) { c.ModelSwitch = "//model" }, "!/model", "!/model"},
+		{"bare shell prefix is not aliased", func(c *types.Config) { c.ModelSwitch = "!" }, "/", "/"},
+		{"multiword binding is not aliased", func(c *types.Config) { c.ModelSwitch = "!pick model" }, "/pick model", "/pick model"},
+		{"custom quick copy", func(c *types.Config) { c.QuickCopyLatest = "!copy" }, "/copy", "!copy"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := chconfig.DefaultConfig()
+			tc.configure(cfg)
+			if got := resolveCommandAlias(tc.input, cfg); got != tc.want {
+				t.Fatalf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCommandAliasDispatch(t *testing.T) {
+	for _, prefix := range []string{"!", "/"} {
+		t.Run(prefix, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("OPENAI_API_KEY", "")
+			state := chconfig.InitializeAppState()
+			state.Config.ModelsDevEnabled = false
+			state.Config.IsPipedOutput = true
+			cm := chat.NewManager(state)
+			pm := platform.NewManager(state.Config)
+			terminal := ui.NewTerminal(state.Config)
+			run := func(input string) string {
+				t.Helper()
+				return captureStdout(t, func() {
+					if !handleSpecialCommands(input, cm, pm, terminal, state, true, nil) {
+						t.Errorf("command not handled: %q", input)
+					}
+				})
+			}
+			run(prefix + "m vendor/model!name")
+			if cm.GetCurrentModel() != "vendor/model!name" || len(state.ChatHistory) != 1 {
+				t.Fatal("model command failed or added a chat turn")
+			}
+			run(prefix + "r default")
+			if state.ReasoningEffort != "" || !state.ReasoningEffortExplicit {
+				t.Fatal("reasoning command failed")
+			}
+			run(prefix + "i off")
+			if !state.ImagesOff {
+				t.Fatal("image command failed")
+			}
+			path := filepath.Join(home, "My Notes.txt")
+			if err := os.WriteFile(path, []byte("keep /paths and !punctuation"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			run(prefix + "l " + path)
+			if len(state.ChatHistory) != 2 || !strings.Contains(state.ChatHistory[1].Context, "keep /paths and !punctuation") {
+				t.Fatal("file command did not preserve its path/content")
+			}
+			out := run(prefix + `x printf '%s' '/tmp/My File !x'`)
+			if out != "/tmp/My File !x\n" || len(state.ChatHistory) != 3 || !strings.Contains(state.ChatHistory[2].Context, "/tmp/My File !x") {
+				t.Fatalf("explicit shell command changed: %q", out)
+			}
+			state.Config.ShellRecordSilent = "!quiet"
+			if out := run(prefix + "quiet printf silent-output"); out != "silent-output\n" || len(state.ChatHistory) != 3 {
+				t.Fatalf("configured silent command added history or lost output: %q", out)
+			}
+			run(prefix + "c")
+			if len(state.ChatHistory) != 1 || len(state.Messages) != 1 || !state.ImagesOff {
+				t.Fatal("clear command failed or reset the image preference")
+			}
+			// An explicitly configured slash key wins over an automatically derived alias.
+			state.Config.ClearHistory = "/m"
+			cm.AddUserMessage("pending")
+			run("/m")
+			if cm.GetCurrentModel() != "vendor/model!name" || len(state.Messages) != 1 {
+				t.Fatal("explicit clear binding lost to the model alias")
+			}
+		})
+	}
+}
+
+func TestSlashInputDoesNotExecuteShell(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("OPENAI_API_KEY", "")
+	// Detect any accidental shell fallback without executing real commands.
+	if err := os.WriteFile(filepath.Join(home, "sh"), []byte("#!/bin/sh\nprintf 'UNEXPECTED_SHELL_EXECUTION'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", home)
+	state := chconfig.InitializeAppState()
+	state.Config.ModelSwitch = "!model"
+	cm := chat.NewManager(state)
+	terminal := ui.NewTerminal(state.Config)
+	for _, input := range []string{"/", "//", "//x", "/!x", "/usr/local/bin/tool", "/m", "/c anything", "/q anything", "/printf test", "/models", "/model/path"} {
+		out := captureStdout(t, func() {
+			if handleSpecialCommands(input, cm, nil, terminal, state, true, nil) {
+				t.Errorf("ordinary slash input was handled as a command: %q", input)
+			}
+		})
+		if out != "" || len(state.Messages) != 1 || len(state.ChatHistory) != 1 {
+			t.Fatalf("slash input caused output or mutated chat state: %q, %q", input, out)
+		}
+	}
+}
+
+func TestHelpSlashCommandDispatch(t *testing.T) {
+	for _, tc := range []struct{ binding, input, clear string }{
+		{"!h", "!h", "!clear"}, {"!h", "/h", "!clear"}, {"!help", "/help", "/clear"}, {"/help", "!help", "/clear"},
+	} {
+		t.Run(tc.input, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+			t.Setenv("OPENAI_API_KEY", "")
+			script := "#!/bin/sh\nwhile IFS= read -r line; do\n  if [ \"$line\" = '/clear - clear chat history' ]; then\n    printf '%s\\n' \"$line\"\n    exit 0\n  fi\ndone\nexit 2\n"
+			if err := os.WriteFile(filepath.Join(home, "fzf"), []byte(script), 0700); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", home)
+			state := chconfig.InitializeAppState()
+			state.Config.HelpKey = tc.binding
+			state.Config.ClearHistory = tc.clear
+			cm := chat.NewManager(state)
+			cm.AddUserMessage("discard this")
+			out := captureStdout(t, func() {
+				if !handleSpecialCommands(tc.input, cm, nil, ui.NewTerminal(state.Config), state, true, nil) {
+					t.Error("help command not handled")
+				}
+			})
+			if !strings.Contains(out, "history cleared") || len(state.Messages) != 1 {
+				t.Fatalf("slash help selection was not dispatched: %q", out)
+			}
+		})
+	}
+}
+
+func TestShellShortcutsUnchanged(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("OPENAI_API_KEY", "")
+	for _, prefix := range []string{"!", "! ", "!x ", "!!", "!! ", "!!x "} {
+		t.Run(prefix, func(t *testing.T) {
+			state := chconfig.InitializeAppState()
+			cm := chat.NewManager(state)
+			out := captureStdout(t, func() {
+				if !handleSpecialCommands(prefix+"printf shell-output", cm, nil, ui.NewTerminal(state.Config), state, true, nil) {
+					t.Error("shell shortcut not handled")
+				}
+			})
+			wantHistory := 2
+			if strings.HasPrefix(prefix, "!!") {
+				wantHistory = 1
+			}
+			if out != "shell-output\n" || len(state.ChatHistory) != wantHistory {
+				t.Fatalf("shell shortcut changed: output=%q history=%+v", out, state.ChatHistory)
+			}
+		})
+	}
+}
+
+func TestSlashCommandsDirectAndPiped(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		input  string
+		prompt bool
+	}{
+		{"model command", "/m vendor/model", false},
+		{"quit command", "/q", false},
+		{"unknown command", "/printf do-not-execute", true},
+		{"absolute path", "/usr/local/bin/tool", true},
+		{"invalid argument form", "/c anything", true},
+		{"command prefix in text", "/models are useful", true},
+	} {
+		for _, piped := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/piped=%t", tc.name, piped), func(t *testing.T) {
+				home := t.TempDir()
+				requests := make(chan []types.ChatMessage, 4)
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					var payload struct {
+						Messages []types.ChatMessage `json:"messages"`
+					}
+					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+						t.Errorf("decode request: %v", err)
+					}
+					requests <- payload.Messages
+					w.Header().Set("Content-Type", "text/event-stream")
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ANSWER\"},\"index\":0}]}\n\ndata: [DONE]\n\n")
+				}))
+				defer server.Close()
+				writeChConfig(t, home, map[string]interface{}{
+					"models_dev_enabled": false,
+					"platforms": map[string]interface{}{
+						"ollama": map[string]interface{}{"name": "ollama", "base_url": server.URL + "/v1"},
+					},
+				})
+				args := []string{"-n"}
+				if !piped {
+					args = append(args, tc.input)
+				}
+				cmd := exec.Command(testBinPath, args...)
+				cmd.Env = filteredEnv(os.Environ(), map[string]string{
+					"HOME": home, "USERPROFILE": home,
+					"CH_DEFAULT_PLATFORM": "ollama", "CH_DEFAULT_MODEL": "test-model",
+				}, "OPENAI_API_KEY")
+				if piped {
+					cmd.Stdin = strings.NewReader(tc.input)
+				}
+				out, err := cmd.CombinedOutput()
+				if err != nil {
+					t.Fatalf("CLI failed: %v\n%s", err, out)
+				}
+				select {
+				case messages := <-requests:
+					if !tc.prompt || len(messages) != 2 || messages[1].Content != tc.input || string(out) != "ANSWER\n" {
+						t.Fatalf("unexpected request/output: %+v, %q", messages, out)
+					}
+				default:
+					if tc.prompt || len(out) != 0 {
+						t.Fatalf("missing prompt request or unexpected command output: %q", out)
+					}
+				}
+			})
+		}
+	}
+}
+
 func TestEditorInputHistory(t *testing.T) {
 	const prompt = "See this site:\n```\nhttps://www.usinflationcalculator.com/\n```\n\n  Preserve indentation, café, and 日本語.\nWhere does its data come from?"
 	for _, tc := range []struct {
@@ -38,6 +352,7 @@ func TestEditorInputHistory(t *testing.T) {
 		nonStreaming    bool
 		buffer          bool
 		customCommand   bool
+		slashCommand    bool
 		empty           bool
 		editorFails     bool
 		withoutReadline bool
@@ -50,6 +365,9 @@ func TestEditorInputHistory(t *testing.T) {
 		{name: "non-streaming cancelled", nonStreaming: true, outcome: "cancel"},
 		{name: "buffer only", buffer: true},
 		{name: "configured editor command", customCommand: true},
+		{name: "slash editor command", slashCommand: true},
+		{name: "slash editor buffer", slashCommand: true, buffer: true},
+		{name: "configured slash editor alias", customCommand: true, slashCommand: true},
 		{name: "empty editor", empty: true},
 		{name: "failed editor", editorFails: true},
 		{name: "direct mode without readline", withoutReadline: true},
@@ -131,6 +449,9 @@ func TestEditorInputHistory(t *testing.T) {
 				t.Fatal(err)
 			}
 			command := cfg.EditorInput
+			if tc.slashCommand {
+				command = "/" + command[1:]
+			}
 			if tc.buffer {
 				command += " buff"
 			}
@@ -413,6 +734,7 @@ func TestRawExportCommand(t *testing.T) {
 		name      string
 		command   string
 		argument  string
+		binding   string
 		noHistory bool
 		cancel    bool
 		piped     bool
@@ -420,6 +742,10 @@ func TestRawExportCommand(t *testing.T) {
 		{name: "default name", command: "!e"},
 		{name: "custom name with no history", command: "!e", argument: ` "My Snapshot.json"`, noHistory: true},
 		{name: "configured command", command: "!save", argument: " snapshot.json"},
+		{name: "slash alias", command: "/e", binding: "!e", argument: ` "My Snapshot.json"`, noHistory: true},
+		{name: "configured slash alias", command: "/save", binding: "!save", argument: " snapshot.json"},
+		{name: "configured slash command", command: "/save", argument: " snapshot.json"},
+		{name: "reverse bang alias", command: "!save", binding: "/save", argument: " snapshot.json"},
 		{name: "piped output", command: "!e", piped: true},
 		{name: "cancelled picker", command: "!e", cancel: true},
 	} {
@@ -439,6 +765,9 @@ func TestRawExportCommand(t *testing.T) {
 			}
 			t.Setenv("PATH", home+string(os.PathListSeparator)+os.Getenv("PATH"))
 			cfg := &types.Config{ExportChat: tc.command, EnableSessionSave: true, IsPipedOutput: tc.piped}
+			if tc.binding != "" {
+				cfg.ExportChat = tc.binding
+			}
 			state := &types.AppState{Config: cfg, SessionStartTime: 1793508174, ChatHistory: []types.ChatHistory{{User: "system"}, {User: "hello", Bot: "hi"}}}
 			cm := chat.NewManager(state)
 			out := captureStdout(t, func() {

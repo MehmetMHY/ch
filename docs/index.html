@@ -292,24 +292,24 @@ Use <span class="str">(?m)^func\s+([A-Za-z0-9_]+)\(</span> to list Go function n
 interactive session started
 <span class="platform">openai</span> <span class="model">gpt-5.4-mini</span>
 
-<span class="prompt">user:</span> !p xai
+<span class="prompt">user:</span> /p xai
 <span class="platform">xai</span> <span class="model">grok-4-fast-non-reasoning</span>
-<span class="prompt">user:</span> !o
+<span class="prompt">user:</span> /o
 <span class="platform">google</span> <span class="model">gemini-2.5-flash</span>
-<span class="prompt">user:</span> !p openrouter
+<span class="prompt">user:</span> /p openrouter
 <span class="platform">openrouter</span> <span class="model">anthropic/claude-3.5-sonnet</span>
-<span class="prompt">user:</span> !r high
+<span class="prompt">user:</span> /r high
 <span class="ok">reasoning:</span> high
-<span class="prompt">user:</span> !l ./internal/config
+<span class="prompt">user:</span> /l ./internal/config
 <span class="ok">loaded</span> 6 files into context
 <span class="prompt">user:</span> What config behavior should tests protect?
 Protect env overrides, explicit false booleans, shallow_load_dirs defaults, and provider key mapping.
-<span class="prompt">user:</span> !e config_notes.txt
+<span class="prompt">user:</span> /e config_notes.txt
 <span class="ok">exported chat:</span> config_notes.txt
-<span class="prompt">user:</span> !z
+<span class="prompt">user:</span> /z
 <span class="ok">compressed summary (through turn 5):</span>
 Env overrides, explicit false booleans, shallow_load_dirs, provider key mapping, export sanitization.
-<span class="prompt">user:</span> !q
+<span class="prompt">user:</span> /q
 bye
 
 <span class="dim">$</span> <span class="acc">ch</span> <span class="flag">-c</span> <span class="str">"continue where we left off"</span>

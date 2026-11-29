@@ -169,10 +169,12 @@ func (t *Terminal) ShowHelp() {
 	fmt.Printf("  %s\n", strings.Join(platforms, ", "))
 	fmt.Println("")
 	fmt.Println("interactive mode:")
-	fmt.Println("  run 'ch' for interactive. use '!h' for help.")
-	fmt.Printf("  %s [on|off] manages native images; no argument opens the image picker.\n", t.config.ImageControl)
-	fmt.Printf("  loading images with %s off adds OCR text when available.\n", t.config.ImageControl)
-	fmt.Printf("  %s offers turn, block, manual, and raw session JSON export.\n", t.config.ExportChat)
+	fmt.Printf("  run 'ch' for interactive. use '%s' for help.\n", t.primaryCommandKey(t.config.HelpKey))
+	fmt.Println("  Ch commands use / (e.g. /m); existing ! aliases still work. custom bindings are respected.")
+	fmt.Println("  shell shortcuts ! and !! are unchanged; /, //, and //x are not shell shortcuts.")
+	fmt.Printf("  %s [on|off] manages native images; no argument opens the image picker.\n", t.primaryCommandKey(t.config.ImageControl))
+	fmt.Printf("  loading images with %s off adds OCR text when available.\n", t.primaryCommandKey(t.config.ImageControl))
+	fmt.Printf("  %s offers turn, block, manual, and raw session JSON export.\n", t.primaryCommandKey(t.config.ExportChat))
 }
 
 // RecordShellSession records the entire shell session and returns the content as a string.
@@ -304,8 +306,8 @@ func (t *Terminal) processHelpSelection(selected string, options []string) strin
 	parts := strings.Fields(selected)
 	if len(parts) > 0 {
 		command := parts[0]
-		// Handle commands that start with ! or special commands like cc
-		if strings.HasPrefix(command, "!") || command == "cc" {
+		// Slash-primary entries and retained bang shell commands are actionable.
+		if strings.HasPrefix(command, "!") || strings.HasPrefix(command, "/") || command == "cc" {
 			return command
 		}
 	}
@@ -315,34 +317,64 @@ func (t *Terminal) processHelpSelection(selected string, options []string) strin
 	return ""
 }
 
-// getCommandList returns the list of help commands
+type helpCommand struct{ key, arguments, description string }
+
+func (t *Terminal) helpCommands() []helpCommand {
+	return []helpCommand{
+		{t.config.ExitKey, "", "exit interface"},
+		{t.config.HelpKey, "", "help page"},
+		{t.config.ClearHistory, "", "clear chat history"},
+		{t.config.Backtrack, "", "backtrack messages"},
+		{t.config.AllModels, "", "select from all models"},
+		{t.config.ModelSwitch, "", "switch models"},
+		{t.config.PlatformSwitch, "", "switch platforms"},
+		{t.config.ReasoningEffortSwitch, " [effort]", "set reasoning effort"},
+		{t.config.ImageControl, " [on|off]", "manage native images (picker toggles selected images)"},
+		{t.config.ShellRecord, "", "record shell session"},
+		{t.config.ShellRecordSilent, "", "shell session (not recorded)"},
+		{t.config.CodeDump, "", "generate codedump"},
+		{t.config.CompressHistory, "", "compress conversation history"},
+		{t.config.CopyToClipboard, "", "add to clipboard"},
+		{t.config.QuickCopyLatest, "", "quick copy latest response"},
+		{t.config.MultiLine, "", "multi-line input mode"},
+		{t.config.ExportChat, " [file]", "export chat(s)"},
+		{t.config.EditorInput, " [buff]", "text editor mode (saved text: Up to recall)"},
+		{t.config.LoadFiles, " [file/dir]", "load files/dirs (native images)"},
+		{t.config.ScrapeURL, " [url]", "scrape URL(s)"},
+		{t.config.WebSearch, " [query]", "web search"},
+		{t.config.AnswerSearch, " [filter]", "search sessions"},
+	}
+}
+
+// primaryCommandKey prefers slash spelling without advertising reserved aliases
+// or changing shell shortcuts and multiline syntax.
+func (t *Terminal) primaryCommandKey(key string) string {
+	if len(key) < 2 || key[0] != '!' || strings.ContainsAny(key[1:], "!/ \t\r\n") ||
+		key == t.config.ShellRecord || key == t.config.ShellRecordSilent || key == t.config.MultiLine || key == t.config.ShellOption {
+		return key
+	}
+	alias := "/" + key[1:]
+	if alias == t.config.ShellOption {
+		return key
+	}
+	for _, command := range t.helpCommands() {
+		if command.key == alias {
+			return key
+		}
+	}
+	return alias
+}
+
+// getCommandList returns slash-primary Ch commands and unchanged shell commands.
 func (t *Terminal) getCommandList() []string {
-	return []string{
-		fmt.Sprintf("%s - exit interface", t.config.ExitKey),
-		fmt.Sprintf("%s - help page", t.config.HelpKey),
-		fmt.Sprintf("%s - clear chat history", t.config.ClearHistory),
-		fmt.Sprintf("%s - backtrack messages", t.config.Backtrack),
-		fmt.Sprintf("%s - select from all models", t.config.AllModels),
-		fmt.Sprintf("%s - switch models", t.config.ModelSwitch),
-		fmt.Sprintf("%s - switch platforms", t.config.PlatformSwitch),
-		fmt.Sprintf("%s [effort] - set reasoning effort", t.config.ReasoningEffortSwitch),
-		fmt.Sprintf("%s [on|off] - manage native images (picker toggles selected images)", t.config.ImageControl),
-		fmt.Sprintf("%s - record shell session", t.config.ShellRecord),
-		fmt.Sprintf("%s - shell session (not recorded)", t.config.ShellRecordSilent),
-		fmt.Sprintf("%s - generate codedump", t.config.CodeDump),
-		fmt.Sprintf("%s - compress conversation history", t.config.CompressHistory),
-		fmt.Sprintf("%s - add to clipboard", t.config.CopyToClipboard),
-		fmt.Sprintf("%s - quick copy latest response", t.config.QuickCopyLatest),
-		fmt.Sprintf("%s - multi-line input mode", t.config.MultiLine),
-		fmt.Sprintf("%s [file] - export chat(s)", t.config.ExportChat),
-		fmt.Sprintf("%s [buff] - text editor mode (saved text: Up to recall)", t.config.EditorInput),
-		fmt.Sprintf("%s [file/dir] - load files/dirs (native images)", t.config.LoadFiles),
-		fmt.Sprintf("%s [url] - scrape URL(s)", t.config.ScrapeURL),
-		fmt.Sprintf("%s [query] - web search", t.config.WebSearch),
-		fmt.Sprintf("%s [filter] - search sessions", t.config.AnswerSearch),
+	var options []string
+	for _, command := range t.helpCommands() {
+		options = append(options, fmt.Sprintf("%s%s - %s", t.primaryCommandKey(command.key), command.arguments, command.description))
+	}
+	return append(options,
 		"ctrl+c - clear prompt input",
 		"ctrl+d - exit completely",
-	}
+	)
 }
 
 // getInteractiveHelpOptions returns a slice of strings containing the help information for fzf selection.

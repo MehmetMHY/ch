@@ -414,20 +414,20 @@ export function initTerminalDemo() {
       { text: "\n\n", cls: null },
     ]);
     await prompt([
-      { text: "!p", cls: "flag" },
+      { text: "/p", cls: "flag" },
       { text: " xai", cls: "platform" },
     ]);
     await output([
       { text: "xai", cls: "platform" },
       { text: " grok-4-fast-non-reasoning\n", cls: "model" },
     ]);
-    await prompt([{ text: "!o", cls: "flag" }]);
+    await prompt([{ text: "/o", cls: "flag" }]);
     await output([
       { text: "google", cls: "platform" },
       { text: " gemini-2.5-flash\n", cls: "model" },
     ]);
     await prompt([
-      { text: "!p", cls: "flag" },
+      { text: "/p", cls: "flag" },
       { text: " openrouter", cls: "platform" },
     ]);
     await output([
@@ -435,7 +435,7 @@ export function initTerminalDemo() {
       { text: " anthropic/claude-3.5-sonnet\n", cls: "model" },
     ]);
     await prompt([
-      { text: "!r", cls: "flag" },
+      { text: "/r", cls: "flag" },
       { text: " high", cls: null },
     ]);
     await output([
@@ -443,7 +443,7 @@ export function initTerminalDemo() {
       { text: " high\n", cls: null },
     ]);
     await prompt([
-      { text: "!l", cls: "flag" },
+      { text: "/l", cls: "flag" },
       { text: " ./internal/config", cls: "path" },
     ]);
     await output([
@@ -457,14 +457,14 @@ export function initTerminalDemo() {
       },
     ]);
     await prompt([
-      { text: "!e", cls: "flag" },
+      { text: "/e", cls: "flag" },
       { text: " config_notes.txt", cls: "path" },
     ]);
     await output([
       { text: "exported chat:", cls: "ok" },
       { text: " config_notes.txt\n", cls: null },
     ]);
-    await prompt([{ text: "!z", cls: "flag" }]);
+    await prompt([{ text: "/z", cls: "flag" }]);
     await output([
       { text: "compressing: 1 chunk, 4 parallel\n", cls: "warn" },
       { text: "compressed summary (through turn 5):\n", cls: "warn" },
@@ -473,7 +473,7 @@ export function initTerminalDemo() {
         cls: null,
       },
     ]);
-    await prompt([{ text: "!q", cls: "flag" }]);
+    await prompt([{ text: "/q", cls: "flag" }]);
     await output([{ text: "bye\n\n" }]);
     await sceneBreak(750);
 
