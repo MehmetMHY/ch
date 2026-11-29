@@ -5,12 +5,6 @@
   <a href="https://github.com/MehmetMHY/ch"><img src="https://img.shields.io/github/stars/MehmetMHY/ch?label=Ch" alt="Ch Stars"></a>&nbsp;&nbsp;<a href="https://github.com/MehmetMHY/cha"><img src="https://img.shields.io/github/stars/MehmetMHY/cha?label=%F0%9F%93%A6%20Cha" alt="Cha Legacy Stars"></a>&nbsp;&nbsp;<a href="https://github.com/MehmetMHY/index_ch"><img src="https://img.shields.io/github/stars/MehmetMHY/index_ch?label=%F0%9F%A7%B0%20IndexCh" alt="IndexCh Companion Stars"></a>
 </p>
 
-<p align="left">
-  <a href="https://www.youtube.com/watch?v=AH0xG1iStf4">
-    <img src="https://github.com/user-attachments/assets/4a0df463-089c-4b91-956d-3ab992874307" alt="Demo GIF">
-  </a>
-</p>
-
 <details>
 <summary><strong>Table of Contents</strong></summary>
 
@@ -63,6 +57,12 @@ Ch provides direct terminal access to powerful AI models with minimal overhead, 
 ## Demo
 
 Watch the [full demo on YouTube (published on October 20, 2025)](https://www.youtube.com/watch?v=AH0xG1iStf4) to see Ch in action with interactive chat, multi-platform switching, shell session recording, code export, and more. It demonstrates how Ch keeps a lightweight focused core while remaining powerful through integration with other CLI tools.
+
+<p align="left">
+  <a href="https://www.youtube.com/watch?v=AH0xG1iStf4">
+    <img src="https://github.com/user-attachments/assets/4a0df463-089c-4b91-956d-3ab992874307" alt="Demo GIF" width="100%">
+  </a>
+</p>
 
 ## Quick Start
 
