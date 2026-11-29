@@ -1575,6 +1575,8 @@ func TestExportFullHistoryIncludesReasoningEffort(t *testing.T) {
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
 	t.Setenv("USERPROFILE", tempHome)
+	// Exports use cwd, not HOME. Let the test own and clean their directory.
+	t.Chdir(t.TempDir())
 
 	cfg := &types.Config{
 		SystemPrompt:    "S",
