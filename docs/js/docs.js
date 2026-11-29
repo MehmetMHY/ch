@@ -35,6 +35,45 @@ function wrapDocsTables() {
   });
 }
 
+function renderDocsAlerts() {
+  document
+    .querySelectorAll("#docs-content blockquote")
+    .forEach((blockquote) => {
+      const firstParagraph = blockquote.firstElementChild;
+      if (!firstParagraph || firstParagraph.tagName !== "P") return;
+
+      const firstText = firstParagraph.firstChild;
+      if (!firstText || firstText.nodeType !== Node.TEXT_NODE) return;
+
+      const match = firstText.textContent.match(
+        /^\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*/i,
+      );
+      if (!match) return;
+
+      const alertType = match[1].toLowerCase();
+      firstText.textContent = firstText.textContent.slice(match[0].length);
+
+      let nextNode = firstText.nextSibling;
+      while (
+        nextNode?.nodeType === Node.TEXT_NODE &&
+        !nextNode.textContent.trim()
+      ) {
+        const emptyNode = nextNode;
+        nextNode = nextNode.nextSibling;
+        emptyNode.remove();
+      }
+      if (nextNode?.nodeName === "BR") nextNode.remove();
+
+      blockquote.classList.add("docs-alert", `docs-alert-${alertType}`);
+      blockquote.setAttribute("role", "note");
+
+      const label = document.createElement("p");
+      label.className = "docs-alert-title";
+      label.textContent = match[1].toUpperCase();
+      blockquote.insertBefore(label, firstParagraph);
+    });
+}
+
 function slugify(text) {
   return text
     .toLowerCase()
@@ -161,6 +200,7 @@ export function loadDocs(isRetry = false) {
       });
       document.getElementById("docs-content").innerHTML =
         marked.parse(markdown);
+      renderDocsAlerts();
       addHeadingIds();
       addDocsCopyButtons();
       wrapDocsTables();

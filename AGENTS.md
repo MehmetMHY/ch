@@ -538,6 +538,7 @@ Site UI behavior:
 
 Rendered README notes:
 
+- `docs/js/docs.js` converts GitHub-style blockquote alerts (`[!NOTE]`, `[!TIP]`, `[!IMPORTANT]`, `[!WARNING]`, and `[!CAUTION]`) after Marked renders the README. Keep their `docs-alert-*` classes, compact spacing, and theme-aware styles in `docs/css/docs.css` aligned with the supported alert types.
 - `docs/js/docs.js` wraps markdown tables in `.docs-table-wrap` after Marked renders the README. Keep horizontal table scrolling on the wrapper, not the `table`, so the table layout stays intact and does not leave an empty full-width bordered area.
 - Rendered README code-block copy buttons are vertically centered by `docs/css/docs.css` using absolute positioning within `#docs-content pre`.
 - Rendered README images, videos, long links, code blocks, and table wrappers are constrained in `docs/css/docs.css` so mobile screens do not get page-level horizontal scrolling. When adding new rendered-content styling, keep wide elements inside their own `overflow-x: auto` container with `max-width: 100%` / `box-sizing: border-box`; do not let them expand the page width.

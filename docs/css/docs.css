@@ -37,6 +37,70 @@
   margin-bottom: 12px;
 }
 
+#docs-content blockquote.docs-alert {
+  --docs-alert-color: var(--accent-color);
+  margin: 18px 0;
+  padding: 8px 12px;
+  border: 1px solid var(--border-color);
+  border-left: 4px solid var(--docs-alert-color);
+}
+
+#docs-content .docs-alert-note {
+  --docs-alert-color: #0969da;
+}
+
+#docs-content .docs-alert-tip {
+  --docs-alert-color: #1a7f37;
+}
+
+#docs-content .docs-alert-important {
+  --docs-alert-color: #8250df;
+}
+
+#docs-content .docs-alert-warning {
+  --docs-alert-color: #9a6700;
+}
+
+#docs-content .docs-alert-caution {
+  --docs-alert-color: #cf222e;
+}
+
+#docs-content .docs-alert-title {
+  margin: 0 0 4px;
+  color: var(--docs-alert-color);
+  font-size: 0.9em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+#docs-content blockquote.docs-alert > p:not(.docs-alert-title) {
+  margin: 0 0 8px;
+}
+
+#docs-content blockquote.docs-alert > p:last-child {
+  margin-bottom: 0;
+}
+
+body.dark-mode #docs-content .docs-alert-note {
+  --docs-alert-color: #58a6ff;
+}
+
+body.dark-mode #docs-content .docs-alert-tip {
+  --docs-alert-color: #3fb950;
+}
+
+body.dark-mode #docs-content .docs-alert-important {
+  --docs-alert-color: #d2a8ff;
+}
+
+body.dark-mode #docs-content .docs-alert-warning {
+  --docs-alert-color: #d29922;
+}
+
+body.dark-mode #docs-content .docs-alert-caution {
+  --docs-alert-color: #f85149;
+}
+
 #docs-content pre {
   background-color: var(--terminal-bg);
   padding: 24px 70px 24px 24px;
