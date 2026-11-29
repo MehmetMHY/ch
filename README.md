@@ -409,32 +409,35 @@ When restoring a session, context-load summaries such as `Loaded: notes.txt` app
 
 When in interactive mode (`ch`), use these commands:
 
-Ch commands use `/`; existing `!` forms such as `!m` continue to work. Aliases follow configured command names: if `model_switch` is `!model`, both `!model` and `/model` work, and `/m` is no longer the model command. Explicitly configured bindings take precedence if an alias conflicts. The same command handling applies to standalone direct queries and piped input. With default bindings, unrecognized slash-prefixed text is sent as a prompt, not executed as a shell command.
+Ch commands accept short and full-name slash forms, such as `/m` or `/model`, with the same arguments. The `/h` help picker lists both forms. Existing `!` forms such as `!m` continue to work, but full names do not add new bang aliases such as `!model`. With default bindings, unrecognized `!` input uses the shell shortcut, so use `/model`, not `!model`.
 
-The default shell shortcuts remain distinct: `!` and `!!` run or record shell commands, while `/`, `//`, and `//x` are not shell shortcuts. The named `/x` command is also an alias for `!x`.
+Short slash aliases follow configured command names, while full-name slash aliases remain available: if `model_switch` is `!choose`, use `!choose`, `/choose`, or `/model`; `/m` is no longer the model command. Explicitly configured bindings and their existing prefix aliases take precedence over full-name aliases on conflicts. The same command handling applies to standalone direct queries and piped input. With default bindings, unrecognized slash-prefixed text is sent as a prompt, not executed as a shell command.
 
-- **`/q`** - exit interface
-- **`/h`** - help page
+The default shell shortcuts remain distinct: `!` and `!!` run or record shell commands, while `/`, `//`, and `//x` are not shell shortcuts. The named `/x` and `/shell` commands are aliases for `!x`.
+
+- **`/q` / `/quit`** - exit interface
+- **`/h` / `/help`** - help page
 - **`>state`** - help page option that shows current state. When session saving is active, it includes the session filename.
-- **`/c`** - clear chat history and loaded images, preserving the current `/i on/off` image-sending setting
-- **`/b`** - backtrack messages
-- **`/t [buff]`** - text editor mode; recall saved text with the Up arrow
+- **`/c` / `/clear`** - clear chat history and loaded images, preserving the current `/i on/off` image-sending setting
+- **`/b` / `/backtrack`** - backtrack messages
+- **`/t [buff]` / `/editor [buff]`** - text editor mode; recall saved text with the Up arrow
 - **`\`** - multi-line mode (exit with `\`)
-- **`/m`** - switch models
-- **`/o`** - select from all models
-- **`/p`** - switch platforms
-- **`/r [effort]`** - set reasoning effort (or fzf pick if no argument). Use `default` to omit the parameter. Supported values are filtered per model using Models.dev metadata
-- **`/l [file/dir]`** - load files/dirs. A file path loads directly; a directory opens the file picker. Images are loaded as native attachments; with `/i off`, OCR text is also added when available
-- **`/i [on|off]`** - manage images. With no argument, use fzf to select images to toggle enabled/disabled (Tab selects multiple, Enter toggles selected entries). `off` pauses all image sending; `on` resumes sending individually enabled images
-- **`/a [filter]`** - search and load sessions (filters: 1d, 1w, 1m, 1y, exact, <epoch>, <range>). With `save_all_sessions=true`, new messages after `/a` are saved to a new forked session file instead of overwriting the loaded one.
+- **`/m` / `/model`** - switch models
+- **`/o` / `/models`** - select from all models
+- **`/p` / `/platform`** - switch platforms
+- **`/r [effort]` / `/reasoning [effort]`** - set reasoning effort (or fzf pick if no argument). Use `default` to omit the parameter. Supported values are filtered per model using Models.dev metadata
+- **`/l [file/dir]` / `/load [file/dir]`** - load files/dirs. A file path loads directly; a directory opens the file picker. Images are loaded as native attachments; with `/i off`, OCR text is also added when available
+- **`/i [on|off]` / `/images [on|off]`** - manage images. With no argument, use fzf to select images to toggle enabled/disabled (Tab selects multiple, Enter toggles selected entries). `off` pauses all image sending; `on` resumes sending individually enabled images
+- **`/a [filter]` / `/history [filter]`** - search and load sessions (filters: 1d, 1w, 1m, 1y, exact, <epoch>, <range>). With `save_all_sessions=true`, new messages after `/a` are saved to a new forked session file instead of overwriting the loaded one.
 - **`!x`** / **`!`** - record shell session; run a command with `!x cmd`, `! cmd`, or `!cmd` (no space)
+- **`/x [cmd]` / `/shell [cmd]`** - same as `!x`: record a shell session without an argument, or run a command and add its output to context
 - **`!!x`** / **`!!`** - record shell session (output not saved to history); run a command with `!!x cmd`, `!! cmd`, or `!!cmd` (no space)
-- **`/s [url]`** - scrape URL(s) or from history
-- **`/w [query]`** - web search or from history
-- **`/d`** - generate codedump
-- **`/z`** - compress conversation history. Summarizes the active context into a dense continuation summary, reducing token usage for future prompts while preserving the full transcript for exports, search, and session files. Uses map-reduce chunking for oversized conversations with parallel summarization. Ctrl+C cancels safely without mutating state
-- **`/e [file]`** - export chat(s) using turn, block, manual, or raw session JSON export. Surrounding quotes (`"`/`'`) are stripped, so `/e "hi.txt"` saves as `hi.txt`
-- **`/y`** - add to clipboard
+- **`/s [url]` / `/scrape [url]`** - scrape URL(s) or from history
+- **`/w [query]` / `/search [query]`** - web search or from history
+- **`/d` / `/codedump`** - generate codedump
+- **`/z` / `/compress`** - compress conversation history. Summarizes the active context into a dense continuation summary, reducing token usage for future prompts while preserving the full transcript for exports, search, and session files. Uses map-reduce chunking for oversized conversations with parallel summarization. Ctrl+C cancels safely without mutating state
+- **`/e [file]` / `/export [file]`** - export chat(s) using turn, block, manual, or raw session JSON export. Surrounding quotes (`"`/`'`) are stripped, so `/e "hi.txt"` saves as `hi.txt`
+- **`/y` / `/copy`** - add to clipboard
 - **`cc`** - quick copy latest response
 - **`ctrl+c`** - clear prompt input. At a custom export filename prompt, cancels the export and returns to interactive mode.
 - **`ctrl+d`** - exit completely

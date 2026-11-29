@@ -1060,77 +1060,12 @@ func runInteractiveMode(chatManager *chat.Manager, platformManager *platformpkg.
 	}
 }
 
-// resolveCommandAlias rewrites only valid named-command aliases. In particular,
-// unknown slash input must never reach the bang-prefixed shell fallback.
-func resolveCommandAlias(input string, cfg *types.Config) string {
-	if len(input) < 2 || (input[0] != '!' && input[0] != '/') {
-		return input
-	}
-
-	bindings := []struct {
-		key       string
-		arguments bool
-	}{
-		{cfg.ExitKey, false},
-		{cfg.HelpKey, false},
-		{cfg.ClearHistory, false},
-		{cfg.ModelSwitch, true},
-		{cfg.PlatformSwitch, true},
-		{cfg.AllModels, false},
-		{cfg.ReasoningEffortSwitch, true},
-		{cfg.ImageControl, true},
-		{cfg.LoadFiles, true},
-		{cfg.CodeDump, false},
-		{cfg.ShellRecordSilent, true},
-		{cfg.ShellRecord, true},
-		{cfg.EditorInput, true},
-		{cfg.ExportChat, true},
-		{cfg.Backtrack, false},
-		{cfg.AnswerSearch, true},
-		{cfg.ScrapeURL, true},
-		{cfg.WebSearch, true},
-		{cfg.CopyToClipboard, false},
-		{cfg.QuickCopyLatest, false},
-		{cfg.CompressHistory, false},
-	}
-
-	// Configured spellings take precedence, even when their argument form is
-	// invalid. An alias must not repurpose another command's configured key.
-	for _, binding := range bindings {
-		if binding.key != "" && (input == binding.key || strings.HasPrefix(input, binding.key+" ")) {
-			return input
-		}
-	}
-	for _, key := range []string{cfg.ShellOption, cfg.MultiLine} {
-		if key != "" && (input == key || strings.HasPrefix(input, key+" ")) {
-			return input
-		}
-	}
-
-	for _, binding := range bindings {
-		key := binding.key
-		if len(key) < 2 || (key[0] != '!' && key[0] != '/') || strings.ContainsAny(key[1:], "!/ \t\r\n") {
-			continue
-		}
-		prefix := "/"
-		if key[0] == '/' {
-			prefix = "!"
-		}
-		alias := prefix + key[1:]
-		if input == alias || (binding.arguments && strings.HasPrefix(input, alias+" ")) {
-			// Preserve arguments byte-for-byte, including paths and quoting.
-			return key + input[len(alias):]
-		}
-	}
-	return input
-}
-
 func handleSpecialCommands(input string, chatManager *chat.Manager, platformManager *platformpkg.Manager, terminal *ui.Terminal, state *types.AppState, noHistory bool, rl *readline.Instance) bool {
 	return handleSpecialCommandsInternal(input, chatManager, platformManager, terminal, state, false, noHistory, rl)
 }
 
 func handleSpecialCommandsInternal(input string, chatManager *chat.Manager, platformManager *platformpkg.Manager, terminal *ui.Terminal, state *types.AppState, fromHelp bool, noHistory bool, rl *readline.Instance) bool {
-	input = resolveCommandAlias(input, state.Config)
+	input = ui.ResolveCommandAlias(input, state.Config)
 	config := state.Config
 
 	switch {

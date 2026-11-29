@@ -62,18 +62,18 @@ func TestResolveCommandAlias(t *testing.T) {
 	} {
 		t.Run(tc.key, func(t *testing.T) {
 			alias := "/" + tc.key[1:]
-			if got := resolveCommandAlias(alias, cfg); got != tc.key {
+			if got := ui.ResolveCommandAlias(alias, cfg); got != tc.key {
 				t.Fatalf("alias %q resolved to %q, want %q", alias, got, tc.key)
 			}
 			want := alias + argument
 			if tc.arguments {
 				want = tc.key + argument
 			}
-			if got := resolveCommandAlias(alias+argument, cfg); got != want {
+			if got := ui.ResolveCommandAlias(alias+argument, cfg); got != want {
 				t.Fatalf("argument form resolved to %q, want %q", got, want)
 			}
 			for _, input := range []string{tc.key, tc.key + argument} {
-				if got := resolveCommandAlias(input, cfg); got != input {
+				if got := ui.ResolveCommandAlias(input, cfg); got != input {
 					t.Fatalf("configured input changed: %q -> %q", input, got)
 				}
 			}
@@ -82,10 +82,10 @@ func TestResolveCommandAlias(t *testing.T) {
 	for _, input := range []string{
 		"", "/", "//", "//x", "/!x", "/!!x", "!", "!!", "!!x", "!!x printf test",
 		"!printf test", "!!printf test", "/printf test", "/ echo test", "/usr/local/bin/tool",
-		"/m/path", "/models", "/m\tmodel", "/m\nmodel", "please use /m", "cc", "/cc", "\\", ">state", "/state", "help", "/help",
+		"/m/path", "/models anything", "/m\tmodel", "/m\nmodel", "please use /m", "cc", "/cc", "\\", ">state", "/state", "help",
 	} {
 		t.Run("unchanged_"+input, func(t *testing.T) {
-			if got := resolveCommandAlias(input, cfg); got != input {
+			if got := ui.ResolveCommandAlias(input, cfg); got != input {
 				t.Fatalf("ordinary text or shell syntax changed: %q -> %q", input, got)
 			}
 		})
@@ -106,7 +106,7 @@ func TestResolveCommandAliasCustomBindings(t *testing.T) {
 		{"old alias stays removed", func(c *types.Config) { c.ModelSwitch = "!model" }, "/m", "/m"},
 		{"reverse alias", func(c *types.Config) { c.ModelSwitch = "/model" }, "!model vendor/model", "/model vendor/model"},
 		{"slash binding unchanged", func(c *types.Config) { c.ModelSwitch = "/model" }, "/model vendor/model", "/model vendor/model"},
-		{"plain binding", func(c *types.Config) { c.ModelSwitch = "model" }, "/model", "/model"},
+		{"plain binding", func(c *types.Config) { c.ModelSwitch = "model" }, "/model", "model"},
 		{"disabled binding", func(c *types.Config) { c.ModelSwitch = "" }, "/m", "/m"},
 		{"explicit command wins", func(c *types.Config) { c.ClearHistory = "/m" }, "/m", "/m"},
 		{"explicit key reserves invalid argument form", func(c *types.Config) { c.ClearHistory = "/m" }, "/m anything", "/m anything"},
@@ -125,7 +125,7 @@ func TestResolveCommandAliasCustomBindings(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := chconfig.DefaultConfig()
 			tc.configure(cfg)
-			if got := resolveCommandAlias(tc.input, cfg); got != tc.want {
+			if got := ui.ResolveCommandAlias(tc.input, cfg); got != tc.want {
 				t.Fatalf("got %q, want %q", got, tc.want)
 			}
 		})
@@ -133,8 +133,11 @@ func TestResolveCommandAliasCustomBindings(t *testing.T) {
 }
 
 func TestCommandAliasDispatch(t *testing.T) {
-	for _, prefix := range []string{"!", "/"} {
-		t.Run(prefix, func(t *testing.T) {
+	for _, tc := range []struct {
+		prefix string
+		full   bool
+	}{{"!", false}, {"/", false}, {"/", true}} {
+		t.Run(fmt.Sprintf("%s/full=%t", tc.prefix, tc.full), func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
 			t.Setenv("USERPROFILE", home)
@@ -145,6 +148,12 @@ func TestCommandAliasDispatch(t *testing.T) {
 			cm := chat.NewManager(state)
 			pm := platform.NewManager(state.Config)
 			terminal := ui.NewTerminal(state.Config)
+			command := func(short, full string) string {
+				if tc.full {
+					return "/" + full
+				}
+				return tc.prefix + short
+			}
 			run := func(input string) string {
 				t.Helper()
 				return captureStdout(t, func() {
@@ -153,15 +162,15 @@ func TestCommandAliasDispatch(t *testing.T) {
 					}
 				})
 			}
-			run(prefix + "m vendor/model!name")
+			run(command("m", "model") + " vendor/model!name")
 			if cm.GetCurrentModel() != "vendor/model!name" || len(state.ChatHistory) != 1 {
 				t.Fatal("model command failed or added a chat turn")
 			}
-			run(prefix + "r default")
+			run(command("r", "reasoning") + " default")
 			if state.ReasoningEffort != "" || !state.ReasoningEffortExplicit {
 				t.Fatal("reasoning command failed")
 			}
-			run(prefix + "i off")
+			run(command("i", "images") + " off")
 			if !state.ImagesOff {
 				t.Fatal("image command failed")
 			}
@@ -169,19 +178,19 @@ func TestCommandAliasDispatch(t *testing.T) {
 			if err := os.WriteFile(path, []byte("keep /paths and !punctuation"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			run(prefix + "l " + path)
+			run(command("l", "load") + " " + path)
 			if len(state.ChatHistory) != 2 || !strings.Contains(state.ChatHistory[1].Context, "keep /paths and !punctuation") {
 				t.Fatal("file command did not preserve its path/content")
 			}
-			out := run(prefix + `x printf '%s' '/tmp/My File !x'`)
+			out := run(command("x", "shell") + ` printf '%s' '/tmp/My File !x'`)
 			if out != "/tmp/My File !x\n" || len(state.ChatHistory) != 3 || !strings.Contains(state.ChatHistory[2].Context, "/tmp/My File !x") {
 				t.Fatalf("explicit shell command changed: %q", out)
 			}
 			state.Config.ShellRecordSilent = "!quiet"
-			if out := run(prefix + "quiet printf silent-output"); out != "silent-output\n" || len(state.ChatHistory) != 3 {
+			if out := run(tc.prefix + "quiet printf silent-output"); out != "silent-output\n" || len(state.ChatHistory) != 3 {
 				t.Fatalf("configured silent command added history or lost output: %q", out)
 			}
-			run(prefix + "c")
+			run(command("c", "clear"))
 			if len(state.ChatHistory) != 1 || len(state.Messages) != 1 || !state.ImagesOff {
 				t.Fatal("clear command failed or reset the image preference")
 			}
@@ -191,6 +200,12 @@ func TestCommandAliasDispatch(t *testing.T) {
 			run("/m")
 			if cm.GetCurrentModel() != "vendor/model!name" || len(state.Messages) != 1 {
 				t.Fatal("explicit clear binding lost to the model alias")
+			}
+			state.Config.ClearHistory = "/model"
+			cm.AddUserMessage("discard this too")
+			run("/model")
+			if cm.GetCurrentModel() != "vendor/model!name" || len(state.Messages) != 1 {
+				t.Fatal("explicit clear binding lost to the full model alias")
 			}
 		})
 	}
@@ -210,7 +225,7 @@ func TestSlashInputDoesNotExecuteShell(t *testing.T) {
 	state.Config.ModelSwitch = "!model"
 	cm := chat.NewManager(state)
 	terminal := ui.NewTerminal(state.Config)
-	for _, input := range []string{"/", "//", "//x", "/!x", "/usr/local/bin/tool", "/m", "/c anything", "/q anything", "/printf test", "/models", "/model/path"} {
+	for _, input := range []string{"/", "//", "//x", "/!x", "/usr/local/bin/tool", "/m", "/c anything", "/q anything", "/printf test", "/models anything", "/model/path", "/model\ttest", "/clear anything", "/quit anything", "/copy anything", "/shell/path", "/modelish"} {
 		out := captureStdout(t, func() {
 			if handleSpecialCommands(input, cm, nil, terminal, state, true, nil) {
 				t.Errorf("ordinary slash input was handled as a command: %q", input)
@@ -225,13 +240,14 @@ func TestSlashInputDoesNotExecuteShell(t *testing.T) {
 func TestHelpSlashCommandDispatch(t *testing.T) {
 	for _, tc := range []struct{ binding, input, clear string }{
 		{"!h", "!h", "!clear"}, {"!h", "/h", "!clear"}, {"!help", "/help", "/clear"}, {"/help", "!help", "/clear"},
+		{"!h", "/help", "!c"},
 	} {
 		t.Run(tc.input, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
 			t.Setenv("USERPROFILE", home)
 			t.Setenv("OPENAI_API_KEY", "")
-			script := "#!/bin/sh\nwhile IFS= read -r line; do\n  if [ \"$line\" = '/clear - clear chat history' ]; then\n    printf '%s\\n' \"$line\"\n    exit 0\n  fi\ndone\nexit 2\n"
+			script := "#!/bin/sh\nwhile IFS= read -r line; do\n  case \"$line\" in\n    '/clear - clear chat history'|'/c, /clear - clear chat history')\n      printf '%s\\n' \"$line\"\n      exit 0;;\n  esac\ndone\nexit 2\n"
 			if err := os.WriteFile(filepath.Join(home, "fzf"), []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}
@@ -250,6 +266,15 @@ func TestHelpSlashCommandDispatch(t *testing.T) {
 				t.Fatalf("slash help selection was not dispatched: %q", out)
 			}
 		})
+	}
+}
+
+func TestHelpMentionsFullSlashAliases(t *testing.T) {
+	out := runWithTempHome(t, testBinPath, "--help")
+	for _, text := range []string{"full-name slash aliases", "/model", "/platform", "/help", "no new ! aliases"} {
+		if !strings.Contains(out, text) {
+			t.Errorf("help missing %q:\n%s", text, out)
+		}
 	}
 }
 
@@ -285,7 +310,9 @@ func TestSlashCommandsDirectAndPiped(t *testing.T) {
 		prompt bool
 	}{
 		{"model command", "/m vendor/model", false},
+		{"full model command", "/model vendor/model", false},
 		{"quit command", "/q", false},
+		{"full quit command", "/quit", false},
 		{"unknown command", "/printf do-not-execute", true},
 		{"absolute path", "/usr/local/bin/tool", true},
 		{"invalid argument form", "/c anything", true},
@@ -353,6 +380,7 @@ func TestEditorInputHistory(t *testing.T) {
 		buffer          bool
 		customCommand   bool
 		slashCommand    bool
+		fullCommand     bool
 		empty           bool
 		editorFails     bool
 		withoutReadline bool
@@ -368,6 +396,8 @@ func TestEditorInputHistory(t *testing.T) {
 		{name: "slash editor command", slashCommand: true},
 		{name: "slash editor buffer", slashCommand: true, buffer: true},
 		{name: "configured slash editor alias", customCommand: true, slashCommand: true},
+		{name: "full slash editor command", fullCommand: true},
+		{name: "full slash editor buffer", fullCommand: true, buffer: true},
 		{name: "empty editor", empty: true},
 		{name: "failed editor", editorFails: true},
 		{name: "direct mode without readline", withoutReadline: true},
@@ -451,6 +481,9 @@ func TestEditorInputHistory(t *testing.T) {
 			command := cfg.EditorInput
 			if tc.slashCommand {
 				command = "/" + command[1:]
+			}
+			if tc.fullCommand {
+				command = "/editor"
 			}
 			if tc.buffer {
 				command += " buff"
@@ -743,6 +776,8 @@ func TestRawExportCommand(t *testing.T) {
 		{name: "custom name with no history", command: "!e", argument: ` "My Snapshot.json"`, noHistory: true},
 		{name: "configured command", command: "!save", argument: " snapshot.json"},
 		{name: "slash alias", command: "/e", binding: "!e", argument: ` "My Snapshot.json"`, noHistory: true},
+		{name: "full slash alias", command: "/export", binding: "!e", argument: ` "My Snapshot.json"`, noHistory: true},
+		{name: "full slash alias with custom binding", command: "/export", binding: "!save", argument: " snapshot.json"},
 		{name: "configured slash alias", command: "/save", binding: "!save", argument: " snapshot.json"},
 		{name: "configured slash command", command: "/save", argument: " snapshot.json"},
 		{name: "reverse bang alias", command: "!save", binding: "/save", argument: " snapshot.json"},

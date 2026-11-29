@@ -414,7 +414,7 @@ export function initTerminalDemo() {
       { text: "\n\n", cls: null },
     ]);
     await prompt([
-      { text: "/p", cls: "flag" },
+      { text: "/platform", cls: "flag" },
       { text: " xai", cls: "platform" },
     ]);
     await output([
@@ -435,7 +435,7 @@ export function initTerminalDemo() {
       { text: " anthropic/claude-3.5-sonnet\n", cls: "model" },
     ]);
     await prompt([
-      { text: "/r", cls: "flag" },
+      { text: "/reasoning", cls: "flag" },
       { text: " high", cls: null },
     ]);
     await output([
@@ -443,7 +443,7 @@ export function initTerminalDemo() {
       { text: " high\n", cls: null },
     ]);
     await prompt([
-      { text: "/l", cls: "flag" },
+      { text: "/load", cls: "flag" },
       { text: " ./internal/config", cls: "path" },
     ]);
     await output([
@@ -457,7 +457,7 @@ export function initTerminalDemo() {
       },
     ]);
     await prompt([
-      { text: "/e", cls: "flag" },
+      { text: "/export", cls: "flag" },
       { text: " config_notes.txt", cls: "path" },
     ]);
     await output([

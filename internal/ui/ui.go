@@ -171,6 +171,7 @@ func (t *Terminal) ShowHelp() {
 	fmt.Println("interactive mode:")
 	fmt.Printf("  run 'ch' for interactive. use '%s' for help.\n", t.primaryCommandKey(t.config.HelpKey))
 	fmt.Println("  Ch commands use / (e.g. /m); existing ! aliases still work. custom bindings are respected.")
+	fmt.Println("  full-name slash aliases are also available (e.g. /model, /platform, /help). no new ! aliases.")
 	fmt.Println("  shell shortcuts ! and !! are unchanged; /, //, and //x are not shell shortcuts.")
 	fmt.Printf("  %s [on|off] manages native images; no argument opens the image picker.\n", t.primaryCommandKey(t.config.ImageControl))
 	fmt.Printf("  loading images with %s off adds OCR text when available.\n", t.primaryCommandKey(t.config.ImageControl))
@@ -306,6 +307,9 @@ func (t *Terminal) processHelpSelection(selected string, options []string) strin
 	parts := strings.Fields(selected)
 	if len(parts) > 0 {
 		command := parts[0]
+		if len(parts) > 1 && strings.HasPrefix(parts[1], "/") {
+			command = strings.TrimSuffix(command, ",")
+		}
 		// Slash-primary entries and retained bang shell commands are actionable.
 		if strings.HasPrefix(command, "!") || strings.HasPrefix(command, "/") || command == "cc" {
 			return command
@@ -369,7 +373,7 @@ func (t *Terminal) primaryCommandKey(key string) string {
 func (t *Terminal) getCommandList() []string {
 	var options []string
 	for _, command := range t.helpCommands() {
-		options = append(options, fmt.Sprintf("%s%s - %s", t.primaryCommandKey(command.key), command.arguments, command.description))
+		options = append(options, fmt.Sprintf("%s%s - %s", t.commandHelpKeys(command.key), command.arguments, command.description))
 	}
 	return append(options,
 		"ctrl+c - clear prompt input",
