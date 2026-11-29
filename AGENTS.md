@@ -59,7 +59,15 @@ HOME="$tmp_home" USERPROFILE="$tmp_home" env -u OPENAI_API_KEY ./bin/ch -l READM
 
 Use a current security-patched Go release for local builds and vulnerability checks. The module declares `go 1.26.0` and the installer accepts Go 1.26.5+, but current `govulncheck` flags standard-library vulnerabilities through Go 1.26.10 (including GO-2026-6859). Use Go 1.26.11 or newer for vulnerability checks. `gosec` v2.29.0 cannot read Go 1.27 export data; use `GOTOOLCHAIN=go1.26.11 bash install.sh -k` as an explicit per-command compatibility fallback until the scanner supports it.
 
-Common checks:
+### Verification Budget
+
+- Keep changes and verification scoped to the task. Do not add unrelated cleanup or checks.
+- After code changes are complete, run one unit-test pass with `go test -count=1 ./...`.
+- Do not run separate builds, race suites, security scans, `make verify`, or equivalent extra checks by default. Run them only when the user explicitly requests them or a concrete risk in the change makes them necessary. Explain that need before expanding verification, and ask before starting costly or long-running checks.
+- If tests fail, fix the cause and rerun the affected tests as needed. Do not repeatedly rerun the full suite without a specific reason.
+- Documentation-only changes do not require unit tests or builds. Use lightweight checks relevant to the edit.
+
+Available checks for reference, not a checklist to run for every task:
 
 ```bash
 go test ./...
@@ -91,13 +99,11 @@ Security checks:
 - `./install.sh --dev-setup` (or `-d`) is the one-shot maintainer setup: it installs the dev security tools (`gosec`, `gitleaks`, `govulncheck`) and activates the fast pre-commit hook via `make install-hooks`. Local-repo only.
 - `gitleaks git .` scans committed history, not untracked working-tree files. To test a new secret before commit, stage it and run `make security-secrets-staged`. To scan the current checkout, run `make security-secrets-working`.
 
-Before committing or handing off, prefer:
+For ordinary code changes, format the changed Go files and run the single unit-test pass before committing or handing off:
 
 ```bash
 gofmt -w <changed-go-files>
 go test -count=1 ./...
-make security
-make build
 ```
 
 ## Config Behavior
@@ -604,7 +610,7 @@ Do not wait to be asked. Treat AGENTS.md as a living document and keep it curren
 
 ## Unit Tests
 
-Always run the unit tests after any code change to confirm nothing is broken:
+After completing code changes, run one unit-test pass under the Verification Budget above:
 
 ```bash
 go test -count=1 ./...
@@ -621,8 +627,8 @@ If you add a new feature, fix a bug, or change behavior, add or update tests in 
 Before final response:
 
 - Did any command use the real `~/.ch`? If yes, disclose it and verify no destructive operation occurred.
-- Did tests pass with `go test -count=1 ./...`?
-- Did `make build` pass if code changed?
+- For code changes, did the single `go test -count=1 ./...` pass succeed? If not, report failures and any targeted reruns.
+- Were extra builds, race suites, and security scans avoided unless explicitly requested or justified under the Verification Budget?
 - Did changed CLI behavior update `README.md` and `ShowHelp`?
 - Did config changes include temp-home tests?
 - Did installer docs match installer behavior?
