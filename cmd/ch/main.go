@@ -1573,6 +1573,12 @@ func handleSpecialCommandsInternal(input string, chatManager *chat.Manager, plat
 		}
 		return handleCompress(chatManager, platformManager, terminal, state)
 
+	case input == "/state":
+		if err := handleShowState(chatManager, terminal, state, noHistory); err != nil {
+			terminal.PrintError(fmt.Sprintf("error showing state: %v", err))
+		}
+		return true
+
 	case strings.HasPrefix(input, "!!"):
 		if fromHelp {
 			return true

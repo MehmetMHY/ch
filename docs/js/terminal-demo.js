@@ -442,6 +442,21 @@ export function initTerminalDemo() {
       { text: "reasoning:", cls: "ok" },
       { text: " high\n", cls: null },
     ]);
+    await prompt([{ text: "/state", cls: "flag" }]);
+    await output([
+      { text: "date:", cls: "acc" },
+      { text: " 2026-11-30 10:15:00 UTC\n", cls: null },
+      { text: "platform:", cls: "acc" },
+      { text: " openrouter\n", cls: "platform" },
+      { text: "model:", cls: "acc" },
+      { text: " anthropic/claude-3.5-sonnet\n", cls: "model" },
+      { text: "reasoning:", cls: "acc" },
+      { text: " high\n", cls: null },
+      { text: "chats:", cls: "acc" },
+      { text: " 0\n", cls: null },
+      { text: "tokens:", cls: "acc" },
+      { text: " 37\n", cls: null },
+    ]);
     await prompt([
       { text: "/load", cls: "flag" },
       { text: " ./internal/config", cls: "path" },

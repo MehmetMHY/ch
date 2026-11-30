@@ -23,6 +23,7 @@ func TestProcessHelpSelection(t *testing.T) {
 		{"!x - record shell session", "!x"},
 		{"!!x - shell session (not recorded)", "!!x"},
 		{"cc - quick copy latest response", "cc"},
+		{"/state - show current state", "/state"},
 		{">state - show current state", ">state"},
 		{">all - show all help options", ""},
 		{"ctrl+c - clear prompt input", ""},
@@ -44,6 +45,7 @@ func TestSlashPrimaryCommandHelp(t *testing.T) {
 		cfg  types.Config
 		want string
 	}{
+		{"state is slash-only", types.Config{}, "/state - show current state"},
 		{"default model", types.Config{ModelSwitch: "!m"}, "/m, /model - switch models"},
 		{"renamed model with full alias", types.Config{ModelSwitch: "!choose"}, "/choose, /model - switch models"},
 		{"renamed model", types.Config{ModelSwitch: "!model"}, "/model - switch models"},

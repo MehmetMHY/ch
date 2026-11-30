@@ -276,7 +276,7 @@ For persistent configuration, create `~/.ch/config.json` to override default set
 - `image_control` - Interactive command key for managing native images (default: `!i`)
 - `image_max_size_mb` - Maximum size per native image in MiB (default: 10)
 - `image_max_total_size_mb` - Maximum total native image bytes in MiB per session and per request (default: 40). Session storage counts disabled images too; requests count only images being sent
-- `models_dev_enabled` - Enable/disable network lookups to [Models.dev](https://models.dev/) for reasoning-effort and image-input capabilities (default: true). With no available metadata, reasoning values and image capabilities are unverified; `>state` labels an unverified reasoning effort as `high (unverified)`. Existing cached metadata may still be used when network lookups are disabled
+- `models_dev_enabled` - Enable/disable network lookups to [Models.dev](https://models.dev/) for reasoning-effort and image-input capabilities (default: true). With no available metadata, reasoning values and image capabilities are unverified; `/state` labels an unverified reasoning effort as `high (unverified)`. Existing cached metadata may still be used when network lookups are disabled
 - `models_dev_refresh_hours` - Cache refresh interval in hours for the Models.dev catalog (default: 24). Set to 168 for weekly refresh
 - `compress_history` - Interactive command key for compressing conversation history (default: `!z`)
 - `compress_min_tokens` - Minimum token count in the active context before `/z` will fire (default: 4000). Below this threshold compression is skipped
@@ -409,7 +409,7 @@ When restoring a session, context-load summaries such as `Loaded: notes.txt` app
 
 When in interactive mode (`ch`), use these commands:
 
-Ch commands accept short and full-name slash forms, such as `/m` or `/model`, with the same arguments. The `/h` help picker lists both forms. Existing `!` forms such as `!m` continue to work, but full names do not add new bang aliases such as `!model`. With default bindings, unrecognized `!` input uses the shell shortcut, so use `/model`, not `!model`.
+Ch commands accept short and full-name slash forms, such as `/m` or `/model`, with the same arguments. The `/h` help picker lists both forms. We are gradually moving toward `/` commands, while existing `!` forms such as `!m` remain supported for compatibility. New commands are slash-only and full names do not add new bang aliases such as `!model`. With default bindings, unrecognized `!` input uses the shell shortcut, so use `/model`, not `!model`.
 
 Short slash aliases follow configured command names, while full-name slash aliases remain available: if `model_switch` is `!choose`, use `!choose`, `/choose`, or `/model`; `/m` is no longer the model command. Explicitly configured bindings and their existing prefix aliases take precedence over full-name aliases on conflicts. The same command handling applies to standalone direct queries and piped input. With default bindings, unrecognized slash-prefixed text is sent as a prompt, not executed as a shell command.
 
@@ -417,7 +417,8 @@ The default shell shortcuts remain distinct: `!` and `!!` run or record shell co
 
 - **`/q` / `/quit`** - exit interface
 - **`/h` / `/help`** - help page
-- **`>state`** - help page option that shows current state. When session saving is active, it includes the session filename.
+- **`/state`** - show current state without opening help, including the session filename when session saving is active. Takes no arguments and has no `!state` alias or config setting. Existing configured bindings and their aliases take precedence if they conflict with `/state`.
+- **`>state`** - retained help page option with the same output as `/state`.
 - **`/c` / `/clear`** - clear chat history and loaded images, preserving the current `/i on/off` image-sending setting
 - **`/b` / `/backtrack`** - backtrack messages
 - **`/t [buff]` / `/editor [buff]`** - text editor mode; recall saved text with the Up arrow
@@ -469,7 +470,7 @@ Look at the screenshot again.
 - Image transport is enabled for Ch's OpenAI, OpenRouter, Groq, Anthropic, xAI, Ollama, Together, Google, and Mistral chat-completions endpoints, subject to the selected model's capabilities. DeepSeek, Amazon Bedrock, and custom platforms are not enabled by default. For a compatible custom endpoint, set `"image_input": true` in that platform's configuration; `false` disables image transport. This override controls the endpoint transport, not the model's advertised capabilities.
 - With session saving enabled, captured image bytes are stored once in the session JSON, alongside references from history. Continued sessions work even if the original file moves or is deleted. Global and individual image settings persist. `-n` / `--no-history` prevents session saving for the run.
 - `/z` compresses textual context while retaining original image attachments. The text summarizer is explicitly told that image pixels are not part of its transcript. Disabling an image removes its payload from future requests, but does not erase information already present in replies or summaries.
-- `>state` shows active/total image counts and active image size, for example `images: 1/1 active (0.15 MB)`. Size uses decimal MB (1,000,000 bytes), rounded to at most two decimal places with trailing zeros removed. Positive sizes display at least `0.01 MB`; no active image bytes display `0 MB`. Text-token estimates do not include image token usage. Text exports include image filenames/markers, not binary payloads. Auxiliary filename-suggestion requests remain text-only.
+- `/state` shows active/total image counts and active image size, for example `images: 1/1 active (0.15 MB)`. Size uses decimal MB (1,000,000 bytes), rounded to at most two decimal places with trailing zeros removed. Positive sizes display at least `0.01 MB`; no active image bytes display `0 MB`. Text-token estimates do not include image token usage. Text exports include image filenames/markers, not binary payloads. Auxiliary filename-suggestion requests remain text-only.
 
 For example, to raise Ch's limits to 20 MiB per image and 80 MiB total, add these settings to `~/.ch/config.json` and start a new Ch process:
 

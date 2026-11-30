@@ -207,6 +207,12 @@ func TestCommandAliasDispatch(t *testing.T) {
 			if cm.GetCurrentModel() != "vendor/model!name" || len(state.Messages) != 1 {
 				t.Fatal("explicit clear binding lost to the full model alias")
 			}
+			state.Config.ClearHistory = "/state"
+			cm.AddUserMessage("discard this too")
+			run("/state")
+			if len(state.Messages) != 1 {
+				t.Fatal("explicit clear binding lost to the state command")
+			}
 		})
 	}
 }
@@ -225,7 +231,7 @@ func TestSlashInputDoesNotExecuteShell(t *testing.T) {
 	state.Config.ModelSwitch = "!model"
 	cm := chat.NewManager(state)
 	terminal := ui.NewTerminal(state.Config)
-	for _, input := range []string{"/", "//", "//x", "/!x", "/usr/local/bin/tool", "/m", "/c anything", "/q anything", "/printf test", "/models anything", "/model/path", "/model\ttest", "/clear anything", "/quit anything", "/copy anything", "/shell/path", "/modelish"} {
+	for _, input := range []string{"/", "//", "//x", "/!x", "/usr/local/bin/tool", "/m", "/c anything", "/q anything", "/printf test", "/models anything", "/model/path", "/model\ttest", "/clear anything", "/quit anything", "/copy anything", "/shell/path", "/modelish", "/state anything", "/state/path", "/stateful", "/state\ttest", "/state\ntest"} {
 		out := captureStdout(t, func() {
 			if handleSpecialCommands(input, cm, nil, terminal, state, true, nil) {
 				t.Errorf("ordinary slash input was handled as a command: %q", input)
@@ -271,7 +277,7 @@ func TestHelpSlashCommandDispatch(t *testing.T) {
 
 func TestHelpMentionsFullSlashAliases(t *testing.T) {
 	out := runWithTempHome(t, testBinPath, "--help")
-	for _, text := range []string{"full-name slash aliases", "/model", "/platform", "/help", "no new ! aliases"} {
+	for _, text := range []string{"full-name slash aliases", "/model", "/platform", "/help", "no new ! aliases", "/state shows current state"} {
 		if !strings.Contains(out, text) {
 			t.Errorf("help missing %q:\n%s", text, out)
 		}
@@ -313,9 +319,11 @@ func TestSlashCommandsDirectAndPiped(t *testing.T) {
 		{"full model command", "/model vendor/model", false},
 		{"quit command", "/q", false},
 		{"full quit command", "/quit", false},
+		{"state command", "/state", false},
 		{"unknown command", "/printf do-not-execute", true},
 		{"absolute path", "/usr/local/bin/tool", true},
 		{"invalid argument form", "/c anything", true},
+		{"state with arguments", "/state anything", true},
 		{"command prefix in text", "/models are useful", true},
 	} {
 		for _, piped := range []bool{false, true} {
@@ -362,7 +370,16 @@ func TestSlashCommandsDirectAndPiped(t *testing.T) {
 						t.Fatalf("unexpected request/output: %+v, %q", messages, out)
 					}
 				default:
-					if tc.prompt || len(out) != 0 {
+					if tc.input == "/state" {
+						for _, text := range []string{"date:", "platform: ollama", "model: test-model", "reasoning:", "chats: 0", "tokens:"} {
+							if !strings.Contains(string(out), text) {
+								t.Errorf("state output missing %q: %s", text, out)
+							}
+						}
+						if strings.Contains(string(out), "file:") {
+							t.Fatalf("-n state output includes session file: %s", out)
+						}
+					} else if tc.prompt || len(out) != 0 {
 						t.Fatalf("missing prompt request or unexpected command output: %q", out)
 					}
 				}
@@ -1025,6 +1042,101 @@ func captureStdout(t *testing.T, fn func()) string {
 		t.Fatalf("ReadAll() error: %v", err)
 	}
 	return string(out)
+}
+
+func TestStateCommand(t *testing.T) {
+	for _, saving := range []string{"enabled", "disabled", "no-history"} {
+		for _, piped := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/piped=%t", saving, piped), func(t *testing.T) {
+				home := t.TempDir()
+				t.Setenv("HOME", home)
+				t.Setenv("USERPROFILE", home)
+				t.Setenv("OPENAI_API_KEY", "")
+				state := chconfig.InitializeAppState()
+				state.Config.ModelsDevEnabled = false
+				state.Config.EnableSessionSave = saving != "disabled"
+				state.Config.SaveAllSessions = true
+				state.Config.IsPipedOutput = piped
+				state.ImagesOff = true
+				cm := chat.NewManager(state)
+				cm.AddUserMessage("keep this question")
+				cm.AddAssistantMessage("keep this answer")
+				cm.AddToHistory("keep this question", "keep this answer")
+				terminal := ui.NewTerminal(state.Config)
+				noHistory := saving == "no-history"
+				contextSnapshot := func() string {
+					data, err := json.Marshal([]any{state.Messages, state.ChatHistory, state.Images, state.ImagesOff, state.Compressions})
+					if err != nil {
+						t.Fatal(err)
+					}
+					return string(data)
+				}
+				before := contextSnapshot()
+				want := captureStdout(t, func() {
+					if err := handleShowState(cm, terminal, state, noHistory); err != nil {
+						t.Error(err)
+					}
+				})
+				if strings.Contains(want, "file:") != (saving == "enabled") {
+					t.Fatalf("unexpected session file visibility: %q", want)
+				}
+				// Select real help rows without interactive fzf or shell configuration.
+				script := "#!/bin/sh\nwhile IFS= read -r line; do\n  if [ \"$line\" = \"$CH_TEST_STATE_SELECTION - show current state\" ]; then\n    printf '%s\\n' \"$line\"\n    exit 0\n  fi\ndone\nexit 2\n"
+				if err := os.WriteFile(filepath.Join(home, "fzf"), []byte(script), 0700); err != nil {
+					t.Fatal(err)
+				}
+				t.Setenv("PATH", home)
+				for _, selection := range []string{"", ">state", "/state"} {
+					t.Setenv("CH_TEST_STATE_SELECTION", selection)
+					input := "/state"
+					if selection != "" {
+						input = "/help"
+					}
+					out := captureStdout(t, func() {
+						if !handleSpecialCommands(input, cm, nil, terminal, state, noHistory, nil) {
+							t.Errorf("state command not handled: input=%q selection=%q", input, selection)
+						}
+					})
+					// The first row contains the clock, which can tick between calls.
+					_, wantRows, _ := strings.Cut(want, "\n")
+					_, gotRows, _ := strings.Cut(out, "\n")
+					if gotRows != wantRows || !strings.Contains(out, "date:") {
+						t.Fatalf("state output differs: input=%q selection=%q\ngot: %q\nwant: %q", input, selection, out, want)
+					}
+					if contextSnapshot() != before {
+						t.Fatal("showing state changed conversation context or image settings")
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestStateCommandHasNoBangAlias(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("OPENAI_API_KEY", "")
+	// Capture the existing bang shell fallback without executing a real state command.
+	if err := os.WriteFile(filepath.Join(home, "sh"), []byte("#!/bin/sh\nprintf 'shell:%s\\n' \"$2\"\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", home)
+	state := chconfig.InitializeAppState()
+	cm := chat.NewManager(state)
+	for _, input := range []string{"!state", "!state anything"} {
+		if got := ui.ResolveCommandAlias(input, state.Config); got != input {
+			t.Fatalf("unexpected bang alias: %q -> %q", input, got)
+		}
+		out := captureStdout(t, func() {
+			if !handleSpecialCommands(input, cm, nil, ui.NewTerminal(state.Config), state, true, nil) {
+				t.Error("existing shell shortcut not handled")
+			}
+		})
+		if want := "shell:" + input[1:] + "\n"; out != want {
+			t.Fatalf("bang input no longer uses the shell shortcut: got %q, want %q", out, want)
+		}
+	}
 }
 
 func TestHandleShowStateSessionFileRow(t *testing.T) {
