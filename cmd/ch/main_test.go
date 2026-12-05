@@ -277,10 +277,117 @@ func TestHelpSlashCommandDispatch(t *testing.T) {
 
 func TestHelpMentionsFullSlashAliases(t *testing.T) {
 	out := runWithTempHome(t, testBinPath, "--help")
-	for _, text := range []string{"full-name slash aliases", "/model", "/platform", "/help", "no new ! aliases", "/state shows current state"} {
+	for _, text := range []string{"full-name slash aliases", "/model", "/platform", "/help", "no new ! aliases", "/state shows current state", "--save"} {
 		if !strings.Contains(out, text) {
 			t.Errorf("help missing %q:\n%s", text, out)
 		}
+	}
+}
+
+func TestScrapeSaveFlag(t *testing.T) {
+	home := t.TempDir()
+	workDir := t.TempDir()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "<html><body><p>Saved page content</p></body></html>")
+	}))
+	defer server.Close()
+
+	cmd := exec.Command(testBinPath, "-s", server.URL+","+server.URL, "--save")
+	cmd.Dir = workDir
+	cmd.Env = filteredEnv(os.Environ(), map[string]string{
+		"HOME": home, "USERPROFILE": home,
+		"CH_DEFAULT_PLATFORM": "openai", "CH_DEFAULT_MODEL": "gpt-5.4-mini",
+	}, "OPENAI_API_KEY")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("CLI failed: %v\nstdout:\n%s\nstderr:\n%s", err, stdout.String(), stderr.String())
+	}
+	if strings.Contains(stdout.String(), "Saved page content") {
+		t.Fatalf("stdout should contain only saved paths, got scrape content:\n%s", stdout.String())
+	}
+	if stderr.Len() != 0 {
+		t.Fatalf("unexpected stderr for successful saves: %s", stderr.String())
+	}
+
+	entries, err := os.ReadDir(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 {
+		t.Fatalf("expected two saved files for two URLs, found %d: %v", len(entries), entries)
+	}
+	printedPaths := strings.Split(strings.TrimSpace(stdout.String()), "\n")
+	if len(printedPaths) != len(entries) {
+		t.Fatalf("stdout should contain one path per saved file, got %q", stdout.String())
+	}
+	resolvedWorkDir, err := filepath.EvalSymlinks(workDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foundBase, foundSuffix := false, false
+	for i, entry := range entries {
+		if !filepath.IsAbs(printedPaths[i]) || filepath.Clean(printedPaths[i]) != filepath.Join(resolvedWorkDir, entry.Name()) {
+			t.Errorf("stdout path %q does not match saved file %q", printedPaths[i], entry.Name())
+		}
+		if !strings.HasPrefix(filepath.Base(printedPaths[i]), "ch_scrape_127_0_0_1_") {
+			t.Errorf("unexpected generated filename %q", entry.Name())
+		}
+		content, err := os.ReadFile(filepath.Join(workDir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(content), "Saved page content") {
+			t.Errorf("saved file %q missing scrape content: %s", entry.Name(), content)
+		}
+		if strings.HasSuffix(entry.Name(), "_2.txt") {
+			foundSuffix = true
+		} else {
+			foundBase = true
+		}
+	}
+	if !foundBase || !foundSuffix {
+		t.Fatalf("expected base and collision-suffixed output names: %v", entries)
+	}
+
+	plainWorkDir := t.TempDir()
+	plainCmd := exec.Command(testBinPath, "-s", server.URL)
+	plainCmd.Dir = plainWorkDir
+	plainCmd.Env = filteredEnv(os.Environ(), map[string]string{
+		"HOME": home, "USERPROFILE": home,
+		"CH_DEFAULT_PLATFORM": "openai", "CH_DEFAULT_MODEL": "gpt-5.4-mini",
+	}, "OPENAI_API_KEY")
+	var plainStdout, plainStderr bytes.Buffer
+	plainCmd.Stdout = &plainStdout
+	plainCmd.Stderr = &plainStderr
+	if err := plainCmd.Run(); err != nil {
+		t.Fatalf("plain scrape failed: %v\nstdout:\n%s\nstderr:\n%s", err, plainStdout.String(), plainStderr.String())
+	}
+	if !strings.Contains(plainStdout.String(), "Saved page content") {
+		t.Fatalf("without --save, scrape content should remain on stdout: %s", plainStdout.String())
+	}
+	plainEntries, err := os.ReadDir(plainWorkDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(plainEntries) != 0 {
+		t.Fatalf("plain scrape unexpectedly saved files: %v", plainEntries)
+	}
+}
+
+func TestScrapeSaveFlagRequiresScrape(t *testing.T) {
+	home := t.TempDir()
+	cmd := exec.Command(testBinPath, "--save")
+	cmd.Env = filteredEnv(os.Environ(), map[string]string{
+		"HOME": home, "USERPROFILE": home,
+	}, "OPENAI_API_KEY")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("CLI failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "--save requires -s <URL>") {
+		t.Fatalf("expected --save prerequisite error, got:\n%s", out)
 	}
 }
 

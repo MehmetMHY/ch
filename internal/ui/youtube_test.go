@@ -120,6 +120,92 @@ esac
 	}
 }
 
+func TestScrapeOutputBaseName(t *testing.T) {
+	tests := []struct {
+		name string
+		url  string
+		want string
+	}{
+		{
+			name: "YouTube watch URL",
+			url:  "https://www.youtube.com/watch?v=OHiKsF0JXPk",
+			want: "ch_yt_OHiKsF0JXPk",
+		},
+		{
+			name: "YouTube short URL",
+			url:  "https://youtu.be/OHiKsF0JXPk?t=10",
+			want: "ch_yt_OHiKsF0JXPk",
+		},
+		{
+			name: "YouTube shorts URL",
+			url:  "https://www.youtube.com/shorts/OHiKsF0JXPk",
+			want: "ch_yt_OHiKsF0JXPk",
+		},
+		{
+			name: "regular URL",
+			url:  "https://example.com/some/page",
+			want: "ch_scrape_example_com_",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := scrapeOutputBaseName(tt.url)
+			if !strings.HasPrefix(got, tt.want) {
+				t.Fatalf("scrapeOutputBaseName(%q) = %q, want prefix %q", tt.url, got, tt.want)
+			}
+			if strings.ContainsAny(got, `/\\:`) {
+				t.Fatalf("filename base contains path characters: %q", got)
+			}
+		})
+	}
+}
+
+func TestSaveScrape(t *testing.T) {
+	workDir := t.TempDir()
+	t.Chdir(workDir)
+	terminal := &Terminal{}
+	const sourceURL = "https://www.youtube.com/watch?v=OHiKsF0JXPk"
+	const content = "=== video ===\n\ntranscript\n"
+
+	filename, err := terminal.SaveScrape(sourceURL, content)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantFilename := filepath.Join(workDir, "ch_yt_OHiKsF0JXPk.txt")
+	if filename != wantFilename {
+		t.Fatalf("SaveScrape() filename = %q", filename)
+	}
+	got, err := os.ReadFile(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != content {
+		t.Fatalf("saved content = %q, want %q", got, content)
+	}
+	info, err := os.Stat(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm() != 0600 {
+		t.Fatalf("saved permissions = %04o, want 0600", info.Mode().Perm())
+	}
+
+	secondFilename, err := terminal.SaveScrape(sourceURL, "new transcript\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if secondFilename != filepath.Join(workDir, "ch_yt_OHiKsF0JXPk_2.txt") {
+		t.Fatalf("second SaveScrape() filename = %q", secondFilename)
+	}
+	got, err = os.ReadFile(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != content {
+		t.Fatalf("existing file was overwritten: %q", got)
+	}
+}
+
 func TestSelectEnglishSubtitle(t *testing.T) {
 	baseName := filepath.Join("tmp", "subtitles")
 	tests := []struct {

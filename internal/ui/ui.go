@@ -127,7 +127,7 @@ func (t *Terminal) ShowHelp() {
 	fmt.Println("ch - lightweight CLI for AI models")
 	fmt.Println("")
 	fmt.Println("usage:")
-	fmt.Printf("  ch [-h] [-v] [-c] [--clear] [-a|-hs] [-f [file]] [-n] [-y] [-d|--dump dir] [-b|--build dir [name]] [-p [platform]] [-m model] [-o platform|model] [-l file/url] [-w query] [-s url] [-e|--export] [-t file] [query]\n")
+	fmt.Printf("  ch [-h] [-v] [-c] [--clear] [-a|-hs] [-f [file]] [-n] [-y] [-d|--dump dir] [-b|--build dir [name]] [-p [platform]] [-m model] [-o platform|model] [-l file/url] [-w query] [-s url] [--save] [-e|--export] [-t file] [query]\n")
 	fmt.Println("")
 	fmt.Println("options:")
 	fmt.Printf("  %-18s %s\n", "-h, --help", "show help and exit")
@@ -147,6 +147,7 @@ func (t *Terminal) ShowHelp() {
 	fmt.Printf("  %-18s %s\n", "-l file/url", "load file or scrape URL; images are sent natively with a prompt")
 	fmt.Printf("  %-18s %s\n", "-w query", "web search")
 	fmt.Printf("  %-18s %s\n", "-s url", "scrape URL")
+	fmt.Printf("  %-18s %s\n", "--save", "save -s content and print generated file path(s)")
 	fmt.Printf("  %-18s %s\n", "-e, --export", "export code blocks")
 	fmt.Printf("  %-18s %s\n", "-t, --token file", "estimate token count for a file")
 	fmt.Println("")
@@ -1470,6 +1471,11 @@ func (t *Terminal) scrapeURL(urlStr string) (string, error) {
 	done <- true
 
 	return content, err
+}
+
+// ScrapeURL scrapes content from one URL and displays the normal loading animation.
+func (t *Terminal) ScrapeURL(urlStr string) (string, error) {
+	return t.scrapeURL(urlStr)
 }
 
 // scrapeURLInternal scrapes content from a single URL without animation

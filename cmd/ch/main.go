@@ -57,6 +57,7 @@ func main() {
 		loadFileFlag   = flag.String("l", "", "Load and display file content (supports text, PDF, DOCX, XLSX, CSV)")
 		webSearchFlag  = flag.String("w", "", "Perform a web search and print the results")
 		scrapeURLFlag  = flag.String("s", "", "Scrape a URL and print the content")
+		saveScrapeFlag = flag.Bool("save", false, "Save scraped content and print generated file path(s) (requires -s)")
 		continueFlag   = flag.Bool("c", false, "Continue from latest session")
 		clearFlag      = flag.Bool("clear", false, "Clear latest session")
 		historyFlag    = flag.Bool("a", false, "Search and load previous sessions")
@@ -150,6 +151,10 @@ func main() {
 	// handle help flag
 	if *helpFlag {
 		terminal.ShowHelp()
+		return
+	}
+	if *saveScrapeFlag && *scrapeURLFlag == "" {
+		fmt.Fprintln(os.Stderr, "--save requires -s <URL>")
 		return
 	}
 
@@ -385,16 +390,12 @@ func main() {
 
 	if *scrapeURLFlag != "" && len(remainingArgs) == 0 {
 		urls := splitByDelimiters(*scrapeURLFlag)
-		var allContent []string
-		for _, url := range urls {
-			content, err := terminal.ScrapeURLs([]string{url})
-			if err != nil {
-				terminal.PrintError(fmt.Sprintf("error scraping URL '%s': %v", url, err))
-				continue
-			}
-			allContent = append(allContent, content)
+		allContent, savedFiles := scrapeURLsForFlag(urls, terminal, *saveScrapeFlag)
+		if *saveScrapeFlag {
+			printSavedScrapePaths(savedFiles)
+		} else {
+			fmt.Println(strings.TrimSpace(strings.Join(allContent, "\n\n---\n\n")))
 		}
-		fmt.Println(strings.TrimSpace(strings.Join(allContent, "\n\n---\n\n")))
 		return
 	}
 
@@ -703,22 +704,23 @@ func main() {
 		prompt := strings.Join(flag.Args(), " ")
 
 		// Combine content from multiple URLs
-		var allContent []string
-		for _, url := range urls {
-			content, err := terminal.ScrapeURLs([]string{url})
-			if err != nil {
-				terminal.PrintError(fmt.Sprintf("error scraping URL '%s': %v", url, err))
-				continue
-			}
-			allContent = append(allContent, content)
-		}
+		allContent, savedFiles := scrapeURLsForFlag(urls, terminal, *saveScrapeFlag)
 
 		combinedContent := strings.Join(allContent, "\n\n---\n\n")
 
 		// If no prompt, just display content
 		if prompt == "" {
-			fmt.Println(strings.TrimSpace(combinedContent))
+			if *saveScrapeFlag {
+				printSavedScrapePaths(savedFiles)
+			} else {
+				fmt.Println(strings.TrimSpace(combinedContent))
+			}
 			return
+		}
+		if *saveScrapeFlag {
+			for _, filename := range savedFiles {
+				fmt.Fprintf(os.Stderr, "saved scrape to %s\n", filename)
+			}
 		}
 
 		// If prompt provided, send to AI with context
@@ -809,6 +811,40 @@ func main() {
 		if err := chatManager.SaveSessionState(); err != nil {
 			terminal.PrintError(fmt.Sprintf("failed to save session: %v", err))
 		}
+	}
+}
+
+// scrapeURLsForFlag scrapes each URL once, optionally saving successful results
+// while preserving the existing combined text sent to stdout or the model.
+func scrapeURLsForFlag(urls []string, terminal *ui.Terminal, save bool) ([]string, []string) {
+	var allContent []string
+	var savedFiles []string
+	for _, url := range urls {
+		content, err := terminal.ScrapeURL(url)
+		if err != nil {
+			allContent = append(allContent, fmt.Sprintf("Error scraping %s: %v\n", url, err))
+			if save {
+				fmt.Fprintf(os.Stderr, "error scraping URL '%s': %v\n", url, err)
+			}
+			continue
+		}
+		allContent = append(allContent, content)
+
+		if save {
+			filename, err := terminal.SaveScrape(url, content)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "failed to save scrape for '%s': %v\n", url, err)
+				continue
+			}
+			savedFiles = append(savedFiles, filename)
+		}
+	}
+	return allContent, savedFiles
+}
+
+func printSavedScrapePaths(filenames []string) {
+	for _, filename := range filenames {
+		fmt.Println(filename)
 	}
 }
 

@@ -361,6 +361,9 @@ ch -l "diagram.png,reference.jpg" "Compare these images"
 ch -l https://example.com
 ch -l https://youtube.com/watch?v=example
 
+# save each scrape to a generated file and print only its path
+ch -s 'https://www.youtube.com/watch?v=VIDEO_ID' --save
+
 # count tokens in files
 ch -t ./README.md
 ch -m "gpt-4" -t ./main.go
@@ -575,13 +578,16 @@ The `-s` and `-w` flags in the terminal CLI are used for web content interaction
 #### `-s` flag (Scrape URL)
 
 - Usage: `ch -s <URL>`
+- Optional save: `ch -s <URL> --save` also saves each successful scrape to a generated `.txt` file in the current directory.
 - Function: Scrapes content from the specified URL.
 - Supports scraping normal web pages and YouTube videos.
 - For normal web pages, it fetches and extracts clean text content from the HTML.
 - For YouTube URLs, it uses `yt-dlp` to extract metadata and subtitles. Subtitles are compacted to reduce token usage (cue numbers, milliseconds, and blank lines removed; `>>` speaker markers preserved).
 - Quote YouTube URLs in your shell: `ch -s 'https://www.youtube.com/watch?v=OHiKsF0JXPk'`.
 - If subtitle downloading fails, metadata is still printed with a `Subtitles unavailable` diagnostic from `yt-dlp`. Missing English SRT subtitles and empty subtitle files are also reported explicitly. See [YouTube subtitle troubleshooting](#youtube-subtitle-troubleshooting) for rate-limit and JavaScript-runtime guidance.
-- The scraped content is printed directly to the terminal.
+- Without `--save`, the scraped content is printed directly to stdout. With `--save` and no prompt, the scrape is written to a file and stdout contains only the absolute file path for each successful URL, with no scrape text or status label.
+- YouTube video files use `ch_yt_<video-id>.txt`. Other URLs use a sanitized host and a short URL hash, such as `ch_scrape_example_com_a1b2c3d4.txt`. If a generated name already exists, Ch adds a numeric suffix rather than overwriting it. Multiple URLs create one file per successful scrape.
+- `--save` saves the scraped source content, including when a prompt is also supplied. With a prompt, the model response remains on stdout and absolute saved paths are reported on stderr. `--save` requires `-s` and does not apply to `-l` or interactive `/s`.
 
 ##### YouTube subtitle troubleshooting
 

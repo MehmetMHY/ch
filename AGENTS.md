@@ -16,6 +16,7 @@ Primary entry points:
 - `internal/chat/chat.go` - chat history, sessions, export logic (including `selectExportFilename` and `SelectExportFilename` for the `>custom` filename picker), backtracking.
 - `internal/chat/util.go` - chat utility helpers (hashing, content manipulation, `SanitizeCustomFilename`).
 - `internal/ui/ui.go` - terminal helpers, file loading, scraping, web search, clipboard, fzf flows (including `FzfSelectWithCustom` for the `>custom` filename picker), and inline prompt helpers.
+- `internal/ui/scrape_save.go` - generated text-file naming and collision-safe saving for the optional CLI `-s --save` flow.
 - `internal/ui/commands.go` - shared command-alias catalog and resolution for dispatch and help, including slash-only full names.
 - `internal/ui/util.go` - editor launch helper with fallback.
 - `internal/ui/youtube.go` - SRT subtitle compaction for YouTube scrapes (strips cue numbers, milliseconds, blank lines; preserves `>>` speaker markers).
@@ -235,12 +236,14 @@ Complete flag reference:
 | `-l file/url`        |                      | Load and display file content (supports comma/pipe-delimited multiple values)                                            |
 | `-w query`           |                      | Web search and print results (supports comma/pipe-delimited multiple queries)                                            |
 | `-s url`             |                      | Scrape a URL and print content (supports comma/pipe-delimited multiple URLs)                                             |
+|                      | `--save`             | With `-s`, save each successful scrape to a generated text file and print its path instead of scrape text                |
 | `-e`                 | `--export`           | Export code blocks from the last response                                                                                |
 | `-t [file]`          | `--token [file]`     | Estimate token count for a file, or for piped stdin if no file is given                                                  |
 
 Important current behavior:
 
 - Print-only `-l`, `-s`, and `-w` must not initialize an AI provider or require `OPENAI_API_KEY`.
+- `ch -s URL --save` optionally saves each successful scrape to the current directory. Without a prompt, stdout contains only each generated file's absolute path, not the scrape text. YouTube video filenames use `ch_yt_<video-id>.txt`; other URLs use a sanitized host and short URL hash. Existing names are not overwritten; a numeric suffix is added. With a prompt, the raw scrape is saved, the model response remains on stdout, and absolute saved paths go to stderr. `--save` requires `-s` and does not apply to `-l` or interactive `/s`.
 - `-l`, `-s`, and `-w` with an additional prompt should initialize the selected provider and send loaded context plus prompt to the model.
 - `-l` with a prompt loads local images natively via `LoadChatContent`; without a prompt it retains metadata/OCR output. Native image loads are separate history entries so the prompt and image references survive session reconstruction.
 - `-e` and `--export` with a prompt send the prompt first, then export code blocks from the response.
@@ -351,6 +354,7 @@ Patterns already used:
 - `internal/chat/chat_test.go` raw export tests cover saved/latest/unsaved sessions, fresh state with images and compression, load/restore compatibility, missing session files, fork/pointer/source preservation, filenames, permissions, and write errors. `cmd/ch/main_test.go` `TestRawExportCommand` uses a fake fzf to cover menu dispatch, quoted filenames, configured export keys, `-n` behavior, and cancellation without interactive tools or provider calls.
 - `internal/chat/chat_test.go` covers the `save_all_sessions=true` latest-session pointer list (`ch_session_latest.ptr`) so `-c` can load a recent timestamped session without scanning the temp directory in normal operation, including missing/corrupt first entries and fallback scan self-healing.
 - `cmd/ch/main_test.go` `TestCodeDumpYesFlag` verifies `-y` skips the exclude-picker and the `-b` filename picker so codedump runs without a tty (auto-names when no name is given).
+- Scrape-save tests cover YouTube and generic URL filenames, safe collision handling, saved content and permissions, and CLI path-only stdout behavior using a local HTTP server without network access.
 - `internal/platform/modelsdev_test.go` covers capability resolution, provider aliases, Google ID normalization, cache loading/corruption, effort validation, and option building. `internal/platform/platform_test.go` covers ordered reasoning-effort regex overrides, explicit `!r` precedence, and omission from request bodies. Tests use a `resetModelsDevClient` helper for singleton isolation and `writeCacheFile` to seed the on-disk cache without network.
 - `internal/platform/platform_test.go` `captureRequestPayload` starts an httptest server to verify `reasoning_effort` appears in both streaming and non-streaming request bodies, is omitted when empty or unsupported, and is omitted in silent auxiliary requests.
 - `internal/platform/platform_test.go` also uses a fake Ollama-compatible SSE server to verify streaming `delta.reasoning` and Granite-style prefixless `<think>` fallback handling without live Ollama, network, or API keys.
