@@ -831,7 +831,8 @@ func scrapeURLsForFlag(urls []string, terminal *ui.Terminal, save bool) ([]strin
 		allContent = append(allContent, content)
 
 		if save {
-			filename, err := terminal.SaveScrape(url, content)
+			id := chat.GenerateHashFromContent(content, 8)
+			filename, err := terminal.SaveScrape(id, content)
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "failed to save scrape for '%s': %v\n", url, err)
 				continue

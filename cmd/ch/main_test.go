@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -326,29 +327,23 @@ func TestScrapeSaveFlag(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	foundBase, foundSuffix := false, false
-	for i, entry := range entries {
-		if !filepath.IsAbs(printedPaths[i]) || filepath.Clean(printedPaths[i]) != filepath.Join(resolvedWorkDir, entry.Name()) {
-			t.Errorf("stdout path %q does not match saved file %q", printedPaths[i], entry.Name())
+	namePattern := regexp.MustCompile(`^ch_scrape_[a-zA-Z0-9]{8}(_[1-9][0-9]*)?\.txt$`)
+	seen := make(map[string]bool)
+	for _, path := range printedPaths {
+		if !filepath.IsAbs(path) || filepath.Dir(path) != resolvedWorkDir || !namePattern.MatchString(filepath.Base(path)) {
+			t.Errorf("unexpected saved path %q", path)
 		}
-		if !strings.HasPrefix(filepath.Base(printedPaths[i]), "ch_scrape_127_0_0_1_") {
-			t.Errorf("unexpected generated filename %q", entry.Name())
+		if seen[path] {
+			t.Errorf("duplicate saved path %q", path)
 		}
-		content, err := os.ReadFile(filepath.Join(workDir, entry.Name()))
+		seen[path] = true
+		content, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(content), "Saved page content") {
-			t.Errorf("saved file %q missing scrape content: %s", entry.Name(), content)
+		if !strings.Contains(string(content), "Saved page content") || !strings.Contains(string(content), server.URL) {
+			t.Errorf("saved file %q missing source or scrape content: %s", path, content)
 		}
-		if strings.HasSuffix(entry.Name(), "_2.txt") {
-			foundSuffix = true
-		} else {
-			foundBase = true
-		}
-	}
-	if !foundBase || !foundSuffix {
-		t.Fatalf("expected base and collision-suffixed output names: %v", entries)
 	}
 
 	plainWorkDir := t.TempDir()
@@ -373,6 +368,51 @@ func TestScrapeSaveFlag(t *testing.T) {
 	}
 	if len(plainEntries) != 0 {
 		t.Fatalf("plain scrape unexpectedly saved files: %v", plainEntries)
+	}
+}
+
+func TestScrapeSaveYouTubeFlag(t *testing.T) {
+	home := t.TempDir()
+	workDir := t.TempDir()
+	binDir := t.TempDir()
+	fakeYtDlp := `#!/bin/sh
+for arg in "$@"; do
+    if [ "$arg" = "-j" ]; then
+        printf '%s\n' '{"title":"Test video"}'
+        exit 0
+    fi
+done
+exit 0
+`
+	if err := os.WriteFile(filepath.Join(binDir, "yt-dlp"), []byte(fakeYtDlp), 0700); err != nil {
+		t.Fatal(err)
+	}
+	const sourceURL = "https://www.youtube.com/watch?v=OHiKsF0JXPk"
+	cmd := exec.Command(testBinPath, "-s", sourceURL, "--save")
+	cmd.Dir = workDir
+	cmd.Env = filteredEnv(os.Environ(), map[string]string{
+		"HOME": home, "USERPROFILE": home,
+		"PATH":                binDir + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"CH_DEFAULT_PLATFORM": "openai", "CH_DEFAULT_MODEL": "gpt-5.4-mini",
+	}, "OPENAI_API_KEY")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("CLI failed: %v\nstdout: %s\nstderr: %s", err, stdout.String(), stderr.String())
+	}
+	path := strings.TrimSpace(stdout.String())
+	if !filepath.IsAbs(path) || !regexp.MustCompile(`^ch_scrape_[a-zA-Z0-9]{8}\.txt$`).MatchString(filepath.Base(path)) || stderr.Len() != 0 {
+		t.Fatalf("unexpected stdout/stderr: %q / %q", stdout.String(), stderr.String())
+	}
+	content, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{sourceURL, "title: Test video", "Subtitles unavailable"} {
+		if !strings.Contains(string(content), want) {
+			t.Errorf("saved YouTube scrape missing %q: %s", want, content)
+		}
 	}
 }
 

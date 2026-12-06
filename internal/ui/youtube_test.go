@@ -120,58 +120,18 @@ esac
 	}
 }
 
-func TestScrapeOutputBaseName(t *testing.T) {
-	tests := []struct {
-		name string
-		url  string
-		want string
-	}{
-		{
-			name: "YouTube watch URL",
-			url:  "https://www.youtube.com/watch?v=OHiKsF0JXPk",
-			want: "ch_yt_OHiKsF0JXPk",
-		},
-		{
-			name: "YouTube short URL",
-			url:  "https://youtu.be/OHiKsF0JXPk?t=10",
-			want: "ch_yt_OHiKsF0JXPk",
-		},
-		{
-			name: "YouTube shorts URL",
-			url:  "https://www.youtube.com/shorts/OHiKsF0JXPk",
-			want: "ch_yt_OHiKsF0JXPk",
-		},
-		{
-			name: "regular URL",
-			url:  "https://example.com/some/page",
-			want: "ch_scrape_example_com_",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			got := scrapeOutputBaseName(tt.url)
-			if !strings.HasPrefix(got, tt.want) {
-				t.Fatalf("scrapeOutputBaseName(%q) = %q, want prefix %q", tt.url, got, tt.want)
-			}
-			if strings.ContainsAny(got, `/\\:`) {
-				t.Fatalf("filename base contains path characters: %q", got)
-			}
-		})
-	}
-}
-
 func TestSaveScrape(t *testing.T) {
 	workDir := t.TempDir()
 	t.Chdir(workDir)
 	terminal := &Terminal{}
-	const sourceURL = "https://www.youtube.com/watch?v=OHiKsF0JXPk"
+	const id = "aB3xK9pQ"
 	const content = "=== video ===\n\ntranscript\n"
 
-	filename, err := terminal.SaveScrape(sourceURL, content)
+	filename, err := terminal.SaveScrape(id, content)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantFilename := filepath.Join(workDir, "ch_yt_OHiKsF0JXPk.txt")
+	wantFilename := filepath.Join(workDir, "ch_scrape_aB3xK9pQ.txt")
 	if filename != wantFilename {
 		t.Fatalf("SaveScrape() filename = %q", filename)
 	}
@@ -190,12 +150,19 @@ func TestSaveScrape(t *testing.T) {
 		t.Fatalf("saved permissions = %04o, want 0600", info.Mode().Perm())
 	}
 
-	secondFilename, err := terminal.SaveScrape(sourceURL, "new transcript\n")
+	secondFilename, err := terminal.SaveScrape(id, "new transcript\n")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if secondFilename != filepath.Join(workDir, "ch_yt_OHiKsF0JXPk_2.txt") {
+	if secondFilename != filepath.Join(workDir, "ch_scrape_aB3xK9pQ_1.txt") {
 		t.Fatalf("second SaveScrape() filename = %q", secondFilename)
+	}
+	thirdFilename, err := terminal.SaveScrape(id, "third transcript\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if thirdFilename != filepath.Join(workDir, "ch_scrape_aB3xK9pQ_2.txt") {
+		t.Fatalf("third SaveScrape() filename = %q", thirdFilename)
 	}
 	got, err = os.ReadFile(filename)
 	if err != nil {
@@ -203,6 +170,16 @@ func TestSaveScrape(t *testing.T) {
 	}
 	if string(got) != content {
 		t.Fatalf("existing file was overwritten: %q", got)
+	}
+	got, err = os.ReadFile(secondFilename)
+	if err != nil || string(got) != "new transcript\n" {
+		t.Fatalf("second file overwritten or unreadable: %q, %v", got, err)
+	}
+
+	for _, invalid := range []string{"", "short", "../abcde", "abcdefgh/", "åbcdefgh"} {
+		if _, err := terminal.SaveScrape(invalid, content); err == nil {
+			t.Errorf("SaveScrape accepted invalid ID %q", invalid)
+		}
 	}
 }
 

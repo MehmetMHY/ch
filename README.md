@@ -584,9 +584,9 @@ The `-s` and `-w` flags in the terminal CLI are used for web content interaction
 - For normal web pages, it fetches and extracts clean text content from the HTML.
 - For YouTube URLs, it uses `yt-dlp` to extract metadata and subtitles. Subtitles are compacted to reduce token usage (cue numbers, milliseconds, and blank lines removed; `>>` speaker markers preserved).
 - Quote YouTube URLs in your shell: `ch -s 'https://www.youtube.com/watch?v=OHiKsF0JXPk'`.
-- If subtitle downloading fails, metadata is still printed with a `Subtitles unavailable` diagnostic from `yt-dlp`. Missing English SRT subtitles and empty subtitle files are also reported explicitly. See [YouTube subtitle troubleshooting](#youtube-subtitle-troubleshooting) for rate-limit and JavaScript-runtime guidance.
+- If subtitle downloading fails, the scrape result still contains metadata and a `Subtitles unavailable` diagnostic from `yt-dlp`. Missing English SRT subtitles and empty subtitle files are also reported explicitly. See [YouTube subtitle troubleshooting](#youtube-subtitle-troubleshooting) for rate-limit and JavaScript-runtime guidance.
 - Without `--save`, the scraped content is printed directly to stdout. With `--save` and no prompt, the scrape is written to a file and stdout contains only the absolute file path for each successful URL, with no scrape text or status label.
-- YouTube video files use `ch_yt_<video-id>.txt`. Other URLs use a sanitized host and a short URL hash, such as `ch_scrape_example_com_a1b2c3d4.txt`. If a generated name already exists, Ch adds a numeric suffix rather than overwriting it. Multiple URLs create one file per successful scrape.
+- All URLs use filenames such as `ch_scrape_aB3xK9pQ.txt`, with an eight-character random ID generated using the same method as codedumps. Each saved scrape retains its source URL in the content. If a generated name already exists, Ch adds `_1`, `_2`, and so on rather than overwriting it. Multiple URLs create one file per successful scrape.
 - `--save` saves the scraped source content, including when a prompt is also supplied. With a prompt, the model response remains on stdout and absolute saved paths are reported on stderr. `--save` requires `-s` and does not apply to `-l` or interactive `/s`.
 
 ##### YouTube subtitle troubleshooting
