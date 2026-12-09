@@ -14,7 +14,7 @@ require (
 	github.com/sashabaranov/go-openai v1.44.0
 	github.com/tealeg/xlsx/v3 v3.3.13
 	github.com/tiktoken-go/tokenizer v0.10.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 )
 
 require (
