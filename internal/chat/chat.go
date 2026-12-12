@@ -332,17 +332,8 @@ func (m *Manager) SaveSessionState() error {
 		return fmt.Errorf("failed to marshal session: %v", err)
 	}
 
-	tempFullPath := fullPath + ".tmp"
-
-	err = os.WriteFile(tempFullPath, jsonData, 0600)
-	if err != nil {
-		return fmt.Errorf("failed to write session file: %v", err)
-	}
-
-	err = os.Rename(tempFullPath, fullPath)
-	if err != nil {
-		_ = os.Remove(tempFullPath)
-		return fmt.Errorf("failed to rename session file: %v", err)
+	if err := writeSessionFile(fullPath, jsonData, "session file"); err != nil {
+		return err
 	}
 	if m.state.Config.SaveAllSessions {
 		if err := writeLatestSessionPointer(filepath.Dir(fullPath), filepath.Base(fullPath)); err != nil {
@@ -350,6 +341,38 @@ func (m *Manager) SaveSessionState() error {
 		}
 	}
 
+	return nil
+}
+
+// writeSessionFile publishes a complete file using a private staging file in
+// the same directory. It does not coordinate concurrent updates to the target.
+func writeSessionFile(path string, data []byte, label string) error {
+	file, err := os.CreateTemp(filepath.Dir(path), ".ch-save-*.tmp")
+	if err != nil {
+		return fmt.Errorf("failed to write %s: %w", label, err)
+	}
+	published := false
+	defer func() {
+		if !published {
+			_ = os.Remove(file.Name())
+		}
+	}()
+
+	n, writeErr := file.Write(data)
+	closeErr := file.Close()
+	if writeErr != nil {
+		return fmt.Errorf("failed to write %s: %w", label, writeErr)
+	}
+	if n != len(data) {
+		return fmt.Errorf("failed to write %s: %w", label, io.ErrShortWrite)
+	}
+	if closeErr != nil {
+		return fmt.Errorf("failed to write %s: %w", label, closeErr)
+	}
+	if err := os.Rename(file.Name(), path); err != nil {
+		return fmt.Errorf("failed to rename %s: %w", label, err)
+	}
+	published = true
 	return nil
 }
 
@@ -386,15 +409,7 @@ func writeLatestSessionPointer(tmpDir, filename string) error {
 	}
 
 	pointerPath := filepath.Join(tmpDir, latestSessionPointerFilename)
-	tempPointerPath := pointerPath + ".tmp"
-	if err := os.WriteFile(tempPointerPath, []byte(strings.Join(filenames, "\n")+"\n"), 0600); err != nil {
-		return fmt.Errorf("failed to write latest session pointer: %v", err)
-	}
-	if err := os.Rename(tempPointerPath, pointerPath); err != nil {
-		_ = os.Remove(tempPointerPath)
-		return fmt.Errorf("failed to rename latest session pointer: %v", err)
-	}
-	return nil
+	return writeSessionFile(pointerPath, []byte(strings.Join(filenames, "\n")+"\n"), "latest session pointer")
 }
 
 func readLatestSessionPointerFilenames(tmpDir string) []string {

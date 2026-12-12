@@ -787,6 +787,155 @@ func TestManager_SaveAndLoadSession_AllSessions(t *testing.T) {
 	}
 }
 
+func TestSaveSessionStatePreservesOccupiedStagingFiles(t *testing.T) {
+	for _, allSessions := range []bool{false, true} {
+		t.Run(fmt.Sprintf("all_sessions=%t", allSessions), func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+
+			state := &types.AppState{
+				Config:      &types.Config{SaveAllSessions: allSessions},
+				ChatHistory: []types.ChatHistory{{User: "first", Bot: "answer"}},
+			}
+			m := NewManager(state)
+			path, err := m.PrepareSessionFilePath()
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Dir(path)
+			sentinels := map[string]string{path + ".tmp": "session sentinel"}
+			if allSessions {
+				sentinels[filepath.Join(dir, latestSessionPointerFilename+".tmp")] = "pointer sentinel"
+			}
+			for name, content := range sentinels {
+				if err := os.WriteFile(name, []byte(content), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			for _, prompt := range []string{"first", "updated"} {
+				state.ChatHistory[0].User = prompt
+				if err := m.SaveSessionState(); err != nil {
+					t.Fatalf("SaveSessionState: %v", err)
+				}
+				if state.SessionFilePath != path {
+					t.Fatalf("session path changed from %q to %q", path, state.SessionFilePath)
+				}
+				loaded, err := m.LoadLatestSessionState()
+				if err != nil {
+					t.Fatalf("LoadLatestSessionState: %v", err)
+				}
+				if len(loaded.ChatHistory) != 1 || loaded.ChatHistory[0].User != prompt {
+					t.Fatalf("loaded history = %+v, want prompt %q", loaded.ChatHistory, prompt)
+				}
+				for name, content := range sentinels {
+					data, err := os.ReadFile(name)
+					if err != nil || string(data) != content {
+						t.Fatalf("sentinel %q changed: %q, %v", name, data, err)
+					}
+				}
+				assertPrivateSessionFile(t, path)
+				wantFiles := map[string]bool{filepath.Base(path): true, filepath.Base(path) + ".tmp": true}
+				if allSessions {
+					pointer := filepath.Join(dir, latestSessionPointerFilename)
+					data, err := os.ReadFile(pointer)
+					if err != nil || string(data) != filepath.Base(path)+"\n" {
+						t.Fatalf("pointer = %q, %v", data, err)
+					}
+					assertPrivateSessionFile(t, pointer)
+					wantFiles[latestSessionPointerFilename] = true
+					wantFiles[latestSessionPointerFilename+".tmp"] = true
+				}
+				assertSessionDirEntries(t, dir, wantFiles)
+			}
+		})
+	}
+}
+
+func TestSaveSessionStateRenameFailures(t *testing.T) {
+	for _, failPointer := range []bool{false, true} {
+		t.Run(fmt.Sprintf("pointer=%t", failPointer), func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
+
+			state := &types.AppState{
+				Config:      &types.Config{SaveAllSessions: true},
+				ChatHistory: []types.ChatHistory{{User: "keep this conversation"}},
+			}
+			m := NewManager(state)
+			path, err := m.PrepareSessionFilePath()
+			if err != nil {
+				t.Fatal(err)
+			}
+			dir := filepath.Dir(path)
+			pointer := filepath.Join(dir, latestSessionPointerFilename)
+			blocked := path
+			if failPointer {
+				blocked = pointer
+			} else if err := os.WriteFile(pointer, []byte("ch_session_123.json\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Mkdir(blocked, 0700); err != nil {
+				t.Fatal(err)
+			}
+
+			err = m.SaveSessionState()
+			wantError := "session file"
+			if failPointer {
+				wantError = "latest session pointer"
+			}
+			if err == nil || !strings.Contains(err.Error(), wantError) {
+				t.Fatalf("SaveSessionState error = %v, want %q", err, wantError)
+			}
+			info, err := os.Stat(blocked)
+			if err != nil || !info.IsDir() {
+				t.Fatalf("blocked destination changed: %v, %v", info, err)
+			}
+			if failPointer {
+				session, err := m.LoadCustomHistoryFile(path)
+				if err != nil || len(session.ChatHistory) != 1 || session.ChatHistory[0].User != "keep this conversation" {
+					t.Fatalf("saved session = %+v, %v", session, err)
+				}
+				assertPrivateSessionFile(t, path)
+			} else {
+				data, err := os.ReadFile(pointer)
+				if err != nil || string(data) != "ch_session_123.json\n" {
+					t.Fatalf("pointer changed: %q, %v", data, err)
+				}
+			}
+			assertSessionDirEntries(t, dir, map[string]bool{filepath.Base(path): true, latestSessionPointerFilename: true})
+		})
+	}
+}
+
+func assertPrivateSessionFile(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		t.Fatalf("%s is accessible to group or others: %v", path, info.Mode().Perm())
+	}
+}
+
+func assertSessionDirEntries(t *testing.T, dir string, want map[string]bool) {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(map[string]bool, len(entries))
+	for _, entry := range entries {
+		got[entry.Name()] = true
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("session directory entries = %v, want %v", got, want)
+	}
+}
+
 func TestManager_LoadLatestSessionState_AllSessionsUsesPointer(t *testing.T) {
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
