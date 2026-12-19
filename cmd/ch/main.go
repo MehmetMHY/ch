@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -46,7 +47,8 @@ func main() {
 	// parse command line arguments
 	var (
 		helpFlag       = flag.Bool("h", false, "Show help")
-		versionFlag    = flag.Bool("v", false, "Show version and exit")
+		versionFlag    = flag.Bool("version", false, "Show version and exit")
+		verboseFlag    = flag.Bool("verbose", false, "Print response usage, timing, and cost statistics to stderr")
 		codedumpFlag   = flag.String("d", "", "Generate codedump file (optionally specify directory path)")
 		buildDumpFlag  = flag.String("b", "", "Generate codedump with fzf filename picker or a named file (directory, optional filename)")
 		platformFlag   = flag.String("p", "", "Switch platform (leave empty for interactive selection)")
@@ -74,7 +76,7 @@ func main() {
 	flag.BoolVar(fetchFlag, "fetch", false, "Fetch a session into interactive mode (file name, path, or fzf pick)")
 	flag.BoolVar(exportCodeFlag, "export", false, "Export code blocks from the last response")
 	flag.BoolVar(yesFlag, "yes", false, "Skip interactive fzf prompts (codedump exclude-picker)")
-	flag.BoolVar(versionFlag, "version", false, "Show version and exit")
+	flag.BoolVar(verboseFlag, "v", false, "Print response usage, timing, and cost statistics to stderr")
 	flag.StringVar(reasoningFlag, "reasoning-effort", "", "Set reasoning effort (e.g., low, medium, high, or default to omit)")
 
 	noHistoryFlag := flag.Bool("n", false, "Disable session saving for this run")
@@ -135,6 +137,9 @@ func main() {
 	terminal := ui.NewTerminal(state.Config)
 	chatManager := chat.NewManager(state)
 	platformManager := platformpkg.NewManager(state.Config)
+	if *verboseFlag {
+		platformManager.EnableVerbose()
+	}
 	chatManager.SetPlatformManager(platformManager)
 
 	// Check if input is being piped
@@ -856,7 +861,7 @@ func processDirectQuery(query string, chatManager *chat.Manager, platformManager
 
 	chatManager.AddUserMessage(query)
 
-	response, err := platformManager.SendChatRequest(chatManager.GetMessages(), chatManager.GetCurrentModel(), &state.StreamingCancel, &state.IsStreaming)
+	response, err := sendChatRequest(chatManager, platformManager, terminal, state, "")
 	if err != nil {
 		chatManager.RemovePendingUserMessage(query)
 		if err.Error() == "request was interrupted" {
@@ -1054,18 +1059,7 @@ func runInteractiveMode(chatManager *chat.Manager, platformManager *platformpkg.
 
 		chatManager.AddUserMessage(input)
 
-		// Start loading animation for non-streaming models
-		var loadingDone chan bool
-		if platformManager.IsReasoningModel(chatManager.GetCurrentModel()) {
-			loadingDone = make(chan bool)
-			go terminal.ShowLoadingAnimation("thinking", loadingDone)
-		}
-		response, err := platformManager.SendChatRequest(chatManager.GetMessages(), chatManager.GetCurrentModel(), &state.StreamingCancel, &state.IsStreaming)
-
-		// Stop loading animation if it was started
-		if loadingDone != nil {
-			loadingDone <- true
-		}
+		response, err := sendChatRequest(chatManager, platformManager, terminal, state, "thinking")
 
 		if err != nil {
 			chatManager.RemovePendingUserMessage(input)
@@ -1074,15 +1068,6 @@ func runInteractiveMode(chatManager *chat.Manager, platformManager *platformpkg.
 			}
 			terminal.PrintError(fmt.Sprintf("%v", err))
 			continue
-		}
-
-		// Print response for non-streaming models
-		if platformManager.IsReasoningModel(chatManager.GetCurrentModel()) {
-			if state.Config.IsPipedOutput {
-				fmt.Printf("%s\n", response)
-			} else {
-				fmt.Printf("\033[92m%s\033[0m\n", response)
-			}
 		}
 
 		chatManager.AddAssistantMessage(response)
@@ -1330,17 +1315,7 @@ func handleSpecialCommandsInternal(input string, chatManager *chat.Manager, plat
 
 		chatManager.AddUserMessage(userInput)
 
-		var loadingDone chan bool
-		if platformManager.IsReasoningModel(chatManager.GetCurrentModel()) {
-			loadingDone = make(chan bool)
-			go terminal.ShowLoadingAnimation("Thinking", loadingDone)
-		}
-
-		response, err := platformManager.SendChatRequest(chatManager.GetMessages(), chatManager.GetCurrentModel(), &state.StreamingCancel, &state.IsStreaming)
-
-		if loadingDone != nil {
-			loadingDone <- true
-		}
+		response, err := sendChatRequest(chatManager, platformManager, terminal, state, "Thinking")
 
 		if err != nil {
 			chatManager.RemovePendingUserMessage(userInput)
@@ -1349,10 +1324,6 @@ func handleSpecialCommandsInternal(input string, chatManager *chat.Manager, plat
 			}
 			terminal.PrintError(fmt.Sprintf("%v", err))
 			return true
-		}
-
-		if platformManager.IsReasoningModel(chatManager.GetCurrentModel()) {
-			fmt.Printf("\033[92m%s\033[0m\n", response)
 		}
 
 		chatManager.AddAssistantMessage(response)
@@ -1567,19 +1538,7 @@ func handleSpecialCommandsInternal(input string, chatManager *chat.Manager, plat
 
 		chatManager.AddUserMessage(fullInput)
 
-		// Start loading animation for non-streaming models
-		var loadingDone chan bool
-		if platformManager.IsReasoningModel(chatManager.GetCurrentModel()) {
-			loadingDone = make(chan bool)
-			go terminal.ShowLoadingAnimation("Thinking", loadingDone)
-		}
-
-		response, err := platformManager.SendChatRequest(chatManager.GetMessages(), chatManager.GetCurrentModel(), &state.StreamingCancel, &state.IsStreaming)
-
-		// Stop loading animation if it was started
-		if loadingDone != nil {
-			loadingDone <- true
-		}
+		response, err := sendChatRequest(chatManager, platformManager, terminal, state, "Thinking")
 
 		if err != nil {
 			chatManager.RemovePendingUserMessage(fullInput)
@@ -1588,15 +1547,6 @@ func handleSpecialCommandsInternal(input string, chatManager *chat.Manager, plat
 			}
 			terminal.PrintError(fmt.Sprintf("%v", err))
 			return true
-		}
-
-		// Print response for non-streaming models
-		if platformManager.IsReasoningModel(chatManager.GetCurrentModel()) {
-			if state.Config.IsPipedOutput {
-				fmt.Printf("%s\n", response)
-			} else {
-				fmt.Printf("\033[92m%s\033[0m\n", response)
-			}
 		}
 
 		chatManager.AddAssistantMessage(response)
@@ -2065,33 +2015,31 @@ func handleShowState(chatManager *chat.Manager, terminal *ui.Terminal, state *ty
 
 	// Print the state
 	combinedDateTime := currentDate + " " + currentTime
-	if state.Config.IsPipedOutput {
-		fmt.Printf("%s %s\n", "date:", combinedDateTime)
-		if sessionFile != "" {
-			fmt.Printf("%s %s\n", "file:", sessionFile)
+	row := func(label, value, valueColor string) {
+		if state.Config.IsPipedOutput {
+			fmt.Printf("%-*s %s\n", platformpkg.StatsLabelWidth, label+":", value)
+		} else {
+			fmt.Printf("\033[96m%-*s\033[0m %s%s\033[0m\n", platformpkg.StatsLabelWidth, label+":", valueColor, value)
 		}
-		fmt.Printf("%s %s\n", "platform:", platformName)
-		fmt.Printf("%s %s\n", "model:", model)
-		effectiveEffort := platformpkg.ResolveConfiguredReasoningEffort(state.Config, model, state.ReasoningEffort, state.ReasoningEffortExplicit)
-		reasoningDesc := platformpkg.DescribeEffortState(effectiveEffort,
-			platformpkg.ResolveCapability(platformName, model, state.Config))
-		fmt.Printf("%s %s\n", "reasoning:", reasoningDesc)
-		fmt.Printf("%s %d\n", "chats:", chatCount)
-		fmt.Printf("%s %d\n", "tokens:", tokenCount)
-	} else {
-		fmt.Printf("\033[96m%s\033[0m \033[93m%s\033[0m\n", "date:", combinedDateTime)
-		if sessionFile != "" {
-			fmt.Printf("\033[96m%s\033[0m \033[93m%s\033[0m\n", "file:", sessionFile)
-		}
-		fmt.Printf("\033[96m%s\033[0m \033[95m%s\033[0m\n", "platform:", platformName)
-		fmt.Printf("\033[96m%s\033[0m \033[95m%s\033[0m\n", "model:", model)
-		effectiveEffort := platformpkg.ResolveConfiguredReasoningEffort(state.Config, model, state.ReasoningEffort, state.ReasoningEffortExplicit)
-		reasoningDesc := platformpkg.DescribeEffortState(effectiveEffort,
-			platformpkg.ResolveCapability(platformName, model, state.Config))
-		fmt.Printf("\033[96m%s\033[0m \033[95m%s\033[0m\n", "reasoning:", reasoningDesc)
-		fmt.Printf("\033[96m%s\033[0m \033[92m%d\033[0m\n", "chats:", chatCount)
-		fmt.Printf("\033[96m%s\033[0m \033[91m%d\033[0m\n", "tokens:", tokenCount)
 	}
+	row("current date", combinedDateTime, "\033[93m")
+	if sessionFile != "" {
+		row("filename", sessionFile, "\033[93m")
+	}
+	row("platform name", platformName, "\033[95m")
+	row("model name", model, "\033[95m")
+	effectiveEffort := platformpkg.ResolveConfiguredReasoningEffort(state.Config, model, state.ReasoningEffort, state.ReasoningEffortExplicit)
+	reasoningDesc := platformpkg.DescribeEffortState(effectiveEffort,
+		platformpkg.ResolveCapability(platformName, model, state.Config))
+	row("reasoning mode", reasoningDesc, "\033[95m")
+	row("total chats", strconv.Itoa(chatCount), "\033[92m")
+	row("total tokens", strconv.Itoa(tokenCount), "\033[91m")
+	cost := chatManager.RunCostSummary()
+	costColor := "\033[92m"
+	if strings.HasPrefix(cost, "~") || strings.Contains(cost, "unknown") || strings.Contains(cost, "partial") {
+		costColor = "\033[93m"
+	}
+	row("total cost", cost, costColor)
 
 	if len(state.Images) != 0 || state.ImagesOff {
 		active, bytes := 0, 0
@@ -2106,11 +2054,7 @@ func handleShowState(chatManager *chat.Manager, terminal *ui.Terminal, state *ty
 			sizeMB = 0.01
 		}
 		size := strings.TrimRight(strings.TrimRight(fmt.Sprintf("%.2f", sizeMB), "0"), ".")
-		if state.Config.IsPipedOutput {
-			fmt.Printf("images: %d/%d active (%s MB)\n", active, len(state.Images), size)
-		} else {
-			fmt.Printf("\033[96mimages:\033[0m \033[92m%d/%d active (%s MB)\033[0m\n", active, len(state.Images), size)
-		}
+		row("images", fmt.Sprintf("%d/%d active (%s MB)", active, len(state.Images), size), "\033[92m")
 	}
 	return nil
 }
@@ -2208,6 +2152,35 @@ func splitByDelimiters(input string) []string {
 	return result
 }
 
+// sendChatRequest shares answer/stats ordering across direct, interactive,
+// editor, multiline, and loaded-context prompts. Stats never enter chat history.
+func sendChatRequest(chatManager *chat.Manager, platformManager *platformpkg.Manager, terminal *ui.Terminal, state *types.AppState, loadingLabel string) (string, error) {
+	var loadingDone chan bool
+	var loadingStopped chan struct{}
+	if loadingLabel != "" && platformManager.IsReasoningModel(chatManager.GetCurrentModel()) {
+		loadingDone = make(chan bool)
+		loadingStopped = make(chan struct{})
+		go func() {
+			terminal.ShowLoadingAnimation(loadingLabel, loadingDone)
+			close(loadingStopped)
+		}()
+	}
+	response, err := platformManager.SendChatRequest(chatManager.GetMessages(), chatManager.GetCurrentModel(), &state.StreamingCancel, &state.IsStreaming)
+	if loadingDone != nil {
+		loadingDone <- true
+		<-loadingStopped
+	}
+	if err == nil && platformManager.IsReasoningModel(chatManager.GetCurrentModel()) {
+		if state.Config.IsPipedOutput {
+			fmt.Println(response)
+		} else {
+			fmt.Printf("\033[92m%s\033[0m\n", response)
+		}
+	}
+	platformManager.PrintVerboseStats()
+	return response, err
+}
+
 // handleFlagWithPrompt sends context and prompt to AI, then displays response
 // context: the loaded/scraped/searched content
 // prompt: the user's query/instruction
@@ -2217,19 +2190,7 @@ func handleFlagWithPrompt(chatManager *chat.Manager, platformManager *platformpk
 
 	chatManager.AddUserMessage(combinedMessage)
 
-	// Start loading animation for non-streaming models
-	var loadingDone chan bool
-	if platformManager.IsReasoningModel(chatManager.GetCurrentModel()) {
-		loadingDone = make(chan bool)
-		go terminal.ShowLoadingAnimation("thinking", loadingDone)
-	}
-
-	response, err := platformManager.SendChatRequest(chatManager.GetMessages(), chatManager.GetCurrentModel(), &state.StreamingCancel, &state.IsStreaming)
-
-	// Stop loading animation if it was started
-	if loadingDone != nil {
-		loadingDone <- true
-	}
+	response, err := sendChatRequest(chatManager, platformManager, terminal, state, "thinking")
 
 	if err != nil {
 		chatManager.RemovePendingUserMessage(combinedMessage)
@@ -2237,15 +2198,6 @@ func handleFlagWithPrompt(chatManager *chat.Manager, platformManager *platformpk
 			return nil
 		}
 		return err
-	}
-
-	// Print response for non-streaming models
-	if platformManager.IsReasoningModel(chatManager.GetCurrentModel()) {
-		if state.Config.IsPipedOutput {
-			fmt.Printf("%s\n", response)
-		} else {
-			fmt.Printf("\033[92m%s\033[0m\n", response)
-		}
 	}
 
 	chatManager.AddAssistantMessage(response)

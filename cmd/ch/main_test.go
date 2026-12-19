@@ -31,6 +31,143 @@ import (
 // of rebuilding it for every exec-based test.
 var testBinPath string
 
+func stateTestRow(label, value string) string {
+	return fmt.Sprintf("%-17s %s", label+":", value)
+}
+
+func TestVerboseCLI(t *testing.T) {
+	for _, tc := range []struct {
+		name                                         string
+		verbose, slow, piped, loaded, missing, short bool
+	}{
+		{name: "streaming", verbose: true},
+		{name: "non-streaming", verbose: true, slow: true},
+		{name: "piped input", verbose: true, piped: true},
+		{name: "loaded context", verbose: true, loaded: true},
+		{name: "unavailable stats", verbose: true, missing: true},
+		{name: "disabled"},
+		{name: "short streaming", verbose: true, short: true},
+		{name: "short non-streaming", verbose: true, slow: true, short: true},
+		{name: "short piped input", verbose: true, piped: true, short: true},
+		{name: "short loaded context", verbose: true, loaded: true, short: true},
+		{name: "short disabled", short: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := t.TempDir()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var payload map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					t.Error(err)
+				}
+				// Custom endpoints must not receive optional OpenAI stream options.
+				if _, ok := payload["stream_options"]; ok {
+					t.Error("custom endpoint received stream_options")
+				}
+				usage := `,"usage":{"prompt_tokens":30,"completion_tokens":7,"cost":0.0123}`
+				if tc.missing {
+					usage = ""
+				}
+				if tc.slow {
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, `{"choices":[{"message":{"content":"ANSWER"}}]`+usage+`}`)
+				} else {
+					w.Header().Set("Content-Type", "text/event-stream")
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ANSWER\"}}]}\n\n")
+					fmt.Fprint(w, "data: {\"choices\":[]"+usage+"}\n\ndata: [DONE]\n\n")
+				}
+			}))
+			defer server.Close()
+			cfg := map[string]any{
+				"models_dev_enabled": false,
+				"platforms":          map[string]any{"statsfake": map[string]any{"name": "statsfake", "base_url": server.URL + "/v1", "env_name": "CH_STATS_TEST_KEY"}},
+			}
+			if tc.slow {
+				cfg["slow_model_patterns"] = []string{".*"}
+			}
+			writeChConfig(t, home, cfg)
+			args := []string{"-n", "--verbose=false"}
+			if tc.verbose {
+				args[1] = "--verbose"
+			}
+			if tc.short {
+				args[1] = "-v=false"
+				if tc.verbose {
+					args[1] = "-v"
+				}
+			}
+			if tc.loaded {
+				file := filepath.Join(home, "input.txt")
+				if err := os.WriteFile(file, []byte("loaded context"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				args = append(args, "-l", file)
+			}
+			args = append(args, "hello")
+			cmd := exec.Command(testBinPath, args...)
+			cmd.Env = filteredEnv(os.Environ(), map[string]string{
+				"HOME": home, "USERPROFILE": home, "CH_DEFAULT_PLATFORM": "statsfake", "CH_DEFAULT_MODEL": "test-model", "CH_STATS_TEST_KEY": "fake",
+			}, "OPENAI_API_KEY")
+			if tc.piped {
+				cmd.Stdin = strings.NewReader("piped context")
+			}
+			var stdout, stderr bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &stdout, &stderr
+			if err := cmd.Run(); err != nil {
+				t.Fatalf("CLI: %v\n%s", err, stderr.String())
+			}
+			if stdout.String() != "ANSWER\n" {
+				t.Fatalf("stdout contaminated or answer missing: %q", stdout.String())
+			}
+			if !tc.verbose {
+				if stderr.Len() != 0 {
+					t.Fatalf("disabled stats: %s", stderr.String())
+				}
+				return
+			}
+			out := stderr.String()
+			if strings.Contains(out, "\033[") || strings.Count(out, "request:") != 1 {
+				t.Fatal(out)
+			}
+			for _, removed := range []string{" (estimated)", " (end-to-end)", " (complete)", "generation rate:"} {
+				if strings.Contains(out, removed) {
+					t.Fatalf("verbose output still contains %q: %s", removed, out)
+				}
+			}
+			for _, label := range []string{"input tokens:", "output tokens:", "request tokens:", "to first token:", "request duration:", "output speed:", "total input:", "total output:", "total duration:", "total cost:"} {
+				if !strings.Contains(out, label) {
+					t.Errorf("missing %q in %s", label, out)
+				}
+			}
+			if tc.missing {
+				if !strings.Contains(out, "~") || !strings.Contains(out, "unknown") {
+					t.Fatal(out)
+				}
+			} else if !strings.Contains(out, "$0.012300") || strings.Contains(out, "~") {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
+func TestVerboseUtilityFlags(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "input.txt")
+	if err := os.WriteFile(file, []byte("utility content"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, verboseFlag := range []string{"-v", "--verbose"} {
+		for _, utility := range [][]string{{"--help"}, {"--version"}, {"-l", file}, {"-t", file}} {
+			args := append([]string{verboseFlag}, utility...)
+			out := runWithTempHome(t, testBinPath, args...)
+			if strings.Contains(out, "environment variable is required") || strings.Contains(out, "request duration:") || strings.Contains(out, "total cost:") {
+				t.Fatalf("utility initialized provider/stats: %v %s", args, out)
+			}
+			if utility[0] == "--help" && (!strings.Contains(out, "-v, --verbose") || strings.Contains(out, "-v, --version")) {
+				t.Fatal("help has incorrect verbose/version aliases")
+			}
+		}
+	}
+}
+
 func TestResolveCommandAlias(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -518,12 +655,12 @@ func TestSlashCommandsDirectAndPiped(t *testing.T) {
 					}
 				default:
 					if tc.input == "/state" {
-						for _, text := range []string{"date:", "platform: ollama", "model: test-model", "reasoning:", "chats: 0", "tokens:"} {
+						for _, text := range []string{"current date:", stateTestRow("platform name", "ollama"), stateTestRow("model name", "test-model"), "reasoning mode:", stateTestRow("total chats", "0"), "total tokens:", "total cost:"} {
 							if !strings.Contains(string(out), text) {
 								t.Errorf("state output missing %q: %s", text, out)
 							}
 						}
-						if strings.Contains(string(out), "file:") {
+						if strings.Contains(string(out), "filename:") {
 							t.Fatalf("-n state output includes session file: %s", out)
 						}
 					} else if tc.prompt || len(out) != 0 {
@@ -906,7 +1043,7 @@ func TestImageControlsAndDirectFileLoad(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	if !strings.Contains(out, "\033[96mimages:\033[0m \033[92m1/1 active") || strings.Contains(out, "sending on") || strings.Contains(out, "image tokens not estimated") {
+	if !strings.Contains(out, fmt.Sprintf("\033[96m%-17s\033[0m \033[92m1/1 active", "images:")) || strings.Contains(out, "sending on") || strings.Contains(out, "image tokens not estimated") {
 		t.Fatalf("state lacks image usage: %s", out)
 	}
 	// Pausing existing images must not retroactively extract text.
@@ -1027,9 +1164,9 @@ func TestImageStatusFormatting(t *testing.T) {
 			if off {
 				active, size = 0, "0"
 			}
-			want := fmt.Sprintf("\033[96mimages:\033[0m \033[92m%d/1 active (%s MB)\033[0m\n", active, size)
+			want := fmt.Sprintf("\033[96m%-17s\033[0m \033[92m%d/1 active (%s MB)\033[0m\n", "images:", active, size)
 			if piped {
-				want = fmt.Sprintf("images: %d/1 active (%s MB)\n", active, size)
+				want = stateTestRow("images", fmt.Sprintf("%d/1 active (%s MB)", active, size)) + "\n"
 			}
 			out := captureStdout(t, func() {
 				if err := handleShowState(cm, terminal, state, true); err != nil {
@@ -1063,7 +1200,7 @@ func TestImageStatusFormatting(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
-		if !strings.Contains(out, "images: 1/1 active ("+tc.want+" MB)\n") {
+		if !strings.Contains(out, stateTestRow("images", "1/1 active ("+tc.want+" MB)")+"\n") {
 			t.Fatalf("size %d bytes: unexpected output %q", tc.bytes, out)
 		}
 	}
@@ -1224,7 +1361,7 @@ func TestStateCommand(t *testing.T) {
 						t.Error(err)
 					}
 				})
-				if strings.Contains(want, "file:") != (saving == "enabled") {
+				if strings.Contains(want, "filename:") != (saving == "enabled") {
 					t.Fatalf("unexpected session file visibility: %q", want)
 				}
 				// Select real help rows without interactive fzf or shell configuration.
@@ -1247,7 +1384,7 @@ func TestStateCommand(t *testing.T) {
 					// The first row contains the clock, which can tick between calls.
 					_, wantRows, _ := strings.Cut(want, "\n")
 					_, gotRows, _ := strings.Cut(out, "\n")
-					if gotRows != wantRows || !strings.Contains(out, "date:") {
+					if gotRows != wantRows || !strings.Contains(out, "current date:") {
 						t.Fatalf("state output differs: input=%q selection=%q\ngot: %q\nwant: %q", input, selection, out, want)
 					}
 					if contextSnapshot() != before {
@@ -1255,6 +1392,113 @@ func TestStateCommand(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestStateCostAndAlignment(t *testing.T) {
+	stripANSI := regexp.MustCompile("\x1b\\[[0-9;]*m")
+	for _, tc := range []struct {
+		name  string
+		costs []string
+		local bool
+		want  string
+	}{
+		{name: "fresh", want: "$0.000000"},
+		{name: "reported", costs: []string{"0.0123"}, want: "$0.012300"},
+		{name: "partial", costs: []string{"0.0123", ""}, want: "$0.012300 (partial; 1 unpriced request(s))"},
+		{name: "unknown", costs: []string{""}, want: "unknown"},
+		{name: "local", costs: []string{""}, local: true, want: "$0.000000"},
+	} {
+		for _, verbose := range []bool{false, true} {
+			for _, piped := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s/verbose=%t/piped=%t", tc.name, verbose, piped), func(t *testing.T) {
+					home := t.TempDir()
+					t.Setenv("HOME", home)
+					t.Setenv("USERPROFILE", home)
+					t.Setenv("OPENAI_API_KEY", "")
+					t.Setenv("STATE_COST_TEST_KEY", "fake")
+					requests := make(chan struct{}, 4)
+					server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+						index := len(requests)
+						requests <- struct{}{}
+						if index >= len(tc.costs) {
+							t.Error("state made an unexpected provider request")
+							w.WriteHeader(500)
+							return
+						}
+						cost := ""
+						if tc.costs[index] != "" {
+							cost = `,"cost":` + tc.costs[index]
+						}
+						w.Header().Set("Content-Type", "application/json")
+						fmt.Fprint(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":10,"completion_tokens":5`+cost+`}}`)
+					}))
+					defer server.Close()
+					key := "state-cost-test"
+					if tc.local {
+						key = "ollama"
+					}
+					cfg := chconfig.DefaultConfig()
+					cfg.CurrentPlatform, cfg.CurrentModel, cfg.SystemPrompt = key, "state-cost-test-model", "S"
+					cfg.ModelsDevEnabled, cfg.IsPipedOutput = false, piped
+					cfg.EnableSessionSave, cfg.SaveAllSessions = true, true
+					cfg.SlowModelPatterns = []string{".*"}
+					cfg.Platforms[key] = types.Platform{Name: key, BaseURL: types.BaseURLValue{Single: server.URL + "/v1"}, EnvName: "STATE_COST_TEST_KEY"}
+					state := &types.AppState{Config: cfg, Messages: []types.ChatMessage{{Role: "system", Content: "S"}}, ChatHistory: []types.ChatHistory{{User: "S"}}, ImagesOff: true, SessionStartTime: 1783568531}
+					cm, pm := chat.NewManager(state), platform.NewManager(cfg)
+					cm.SetPlatformManager(pm)
+					if verbose {
+						pm.EnableVerbose()
+					}
+					if err := pm.Initialize(); err != nil {
+						t.Fatal(err)
+					}
+					for range tc.costs {
+						cm.AddUserMessage("question")
+						response, err := pm.SendChatRequest(cm.GetMessages(), cfg.CurrentModel, new(func()), new(bool))
+						if err != nil {
+							t.Fatal(err)
+						}
+						cm.AddAssistantMessage(response)
+						cm.AddToHistory("question", response)
+					}
+					out := captureStdout(t, func() {
+						if err := handleShowState(cm, ui.NewTerminal(cfg), state, false); err != nil {
+							t.Error(err)
+						}
+					})
+					plain := stripANSI.ReplaceAllString(out, "")
+					if !strings.Contains(plain, stateTestRow("total cost", tc.want)+"\n") {
+						t.Fatalf("cost missing or wrong: %s", out)
+					}
+					for _, line := range strings.Split(strings.TrimSuffix(plain, "\n"), "\n") {
+						if len(line) < 19 || line[17] != ' ' || line[18] == ' ' || strings.ContainsRune(line, '\t') {
+							t.Fatalf("misaligned state row: %q", line)
+						}
+					}
+					if piped {
+						if out != plain {
+							t.Fatal("piped state contains ANSI colors")
+						}
+					} else {
+						color := "\033[92m"
+						if tc.want == "unknown" || strings.Contains(tc.want, "partial") {
+							color = "\033[93m"
+						}
+						if !strings.Contains(out, fmt.Sprintf("\033[96m%-17s\033[0m %s%s\033[0m\n", "total cost:", color, tc.want)) {
+							t.Fatalf("wrong state cost color: %q", out)
+						}
+					}
+					if len(requests) != len(tc.costs) {
+						t.Fatal("reading state sent a provider request")
+					}
+					cm.ClearHistory()
+					if cm.RunCostSummary() != tc.want {
+						t.Fatal("clear subtracted already incurred cost")
+					}
+				})
+			}
 		}
 	}
 }
@@ -1314,7 +1558,7 @@ func TestHandleShowStateSessionFileRow(t *testing.T) {
 			t.Fatalf("handleShowState() error: %v", err)
 		}
 	})
-	if !strings.Contains(out, "file: ch_session_1783568531.json") {
+	if !strings.Contains(out, stateTestRow("filename", "ch_session_1783568531.json")) {
 		t.Fatalf("expected state output to include session file, got:\n%s", out)
 	}
 
@@ -1323,7 +1567,7 @@ func TestHandleShowStateSessionFileRow(t *testing.T) {
 			t.Fatalf("handleShowState() with noHistory error: %v", err)
 		}
 	})
-	if strings.Contains(out, "file:") {
+	if strings.Contains(out, "filename:") {
 		t.Fatalf("expected noHistory state output to hide session file, got:\n%s", out)
 	}
 }
@@ -1448,29 +1692,36 @@ func TestCLIUtilityAndExportFlags(t *testing.T) {
 	}
 }
 
-// TestVersionFlag verifies -v and --version print the version and exit
+// TestVersionFlag verifies --version prints the version and exits
 // before any provider/config init. The test binary is built without ldflags,
 // so it reports the dev fallback (version=dev).
 func TestVersionFlag(t *testing.T) {
 	binPath := testBinPath
 	home := t.TempDir()
+	writeChConfig(t, home, map[string]any{"current_platform": "invalid-platform"})
+	configPath := filepath.Join(home, ".ch", "config.json")
+	if err := os.WriteFile(configPath, []byte("not JSON"), 0600); err != nil {
+		t.Fatal(err)
+	}
 
-	for _, flagArg := range []string{"-v", "--version"} {
-		cmd := exec.Command(binPath, flagArg)
+	for _, args := range [][]string{{"--version"}, {"-v", "--version"}, {"--verbose", "--version"}} {
+		cmd := exec.Command(binPath, args...)
 		cmd.Env = filteredEnv(os.Environ(), map[string]string{
-			"HOME":        home,
-			"USERPROFILE": home,
+			"HOME":                home,
+			"USERPROFILE":         home,
+			"CH_DEFAULT_PLATFORM": "openai",
 		}, "OPENAI_API_KEY")
+		cmd.Stdin = strings.NewReader("must not be sent to a provider")
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			t.Fatalf("%s should exit cleanly, got %v:\n%s", flagArg, err, out)
+			t.Fatalf("%v should exit cleanly, got %v:\n%s", args, err, out)
 		}
 		line := strings.TrimSpace(string(out))
 		if line != "ch dev" {
-			t.Fatalf("%s should print 'ch dev' when built without ldflags, got:\n%s", flagArg, out)
+			t.Fatalf("%v should print 'ch dev' when built without ldflags, got:\n%s", args, out)
 		}
 		if strings.Contains(line, "OPENAI_API_KEY") {
-			t.Fatalf("%s must not initialize a provider, got:\n%s", flagArg, out)
+			t.Fatalf("%v must not initialize a provider, got:\n%s", args, out)
 		}
 	}
 }
@@ -1983,7 +2234,7 @@ func TestStateOutputIncludesReasoning(t *testing.T) {
 		_ = handleShowState(chatManager, terminal, state, true)
 	})
 
-	if !strings.Contains(out, "reasoning:") {
+	if !strings.Contains(out, "reasoning mode:") {
 		t.Fatalf("expected state output to include reasoning line, got:\n%s", out)
 	}
 	if !strings.Contains(out, "default") {
@@ -2016,7 +2267,7 @@ func TestStateOutputUsesModelReasoningEffortOverride(t *testing.T) {
 	out := captureStdout(t, func() {
 		_ = handleShowState(chatManager, terminal, state, true)
 	})
-	if !strings.Contains(out, "reasoning: default") {
+	if !strings.Contains(out, stateTestRow("reasoning mode", "default")) {
 		t.Fatalf("expected model-specific default reasoning in state output, got:\n%s", out)
 	}
 }
@@ -2046,7 +2297,7 @@ func TestStateOutputIncludesReasoningEffort(t *testing.T) {
 		_ = handleShowState(chatManager, terminal, state, true)
 	})
 
-	if !strings.Contains(out, "reasoning: high") {
+	if !strings.Contains(out, stateTestRow("reasoning mode", "high")) {
 		t.Fatalf("expected 'reasoning: high' in state output, got:\n%s", out)
 	}
 }

@@ -138,6 +138,11 @@ func (m *Manager) SetPlatformManager(pm *platform.Manager) {
 	m.platformManager = pm
 }
 
+// RunCostSummary reports this process's costs, not the restored conversation's.
+func (m *Manager) RunCostSummary() string {
+	return m.platformManager.RunCostSummary()
+}
+
 // AddUserMessage adds a user message to the chat
 func (m *Manager) AddUserMessage(content string) {
 	m.state.Messages = append(m.state.Messages, types.ChatMessage{

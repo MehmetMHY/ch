@@ -23,6 +23,131 @@ import (
 
 // These tests use the actual CLI in a PTY and interpret its ANSI output. Merely
 // checking Readline's returned string cannot detect cursor/erase corruption.
+func TestVerboseInteractiveTerminal(t *testing.T) {
+	home := t.TempDir()
+	requests := make(chan struct{}, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var payload struct {
+			Model string `json:"model"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+			t.Error(err)
+		}
+		requests <- struct{}{}
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ANSWER\"}}]}\n\n")
+		if payload.Model == "test-model" {
+			fmt.Fprint(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}\n\n")
+		}
+		fmt.Fprint(w, "data: [DONE]\n\n")
+	}))
+	defer server.Close()
+	writeChConfig(t, home, map[string]any{
+		"models_dev_enabled": false,
+		"platforms":          map[string]any{"ollama": map[string]any{"name": "ollama", "base_url": server.URL + "/v1"}},
+	})
+	cmd := exec.Command(testBinPath, "-v", "-n")
+	cmd.Env = filteredEnv(os.Environ(), map[string]string{
+		"HOME": home, "USERPROFILE": home, "CH_DEFAULT_PLATFORM": "ollama", "CH_DEFAULT_MODEL": "test-model", "TERM": "xterm-256color", "NO_COLOR": "",
+	}, "OPENAI_API_KEY")
+	ptmx, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: 100, Rows: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waited := false
+	defer func() {
+		_ = cmd.Process.Kill()
+		_ = ptmx.Close()
+		if !waited {
+			_ = cmd.Wait()
+		}
+	}()
+	screen := vt10x.New(vt10x.WithSize(100, 60), vt10x.WithWriter(ptmx))
+	changed := make(chan struct{}, 1)
+	readerDone := make(chan struct{})
+	go func() {
+		defer close(readerDone)
+		reader := bufio.NewReader(ptmx)
+		for {
+			if err := screen.Parse(reader); err != nil {
+				return
+			}
+			select {
+			case changed <- struct{}{}:
+			default:
+			}
+		}
+	}()
+	defer func() { _ = ptmx.Close(); <-readerDone }()
+	waitFor := func(match func(string) bool) string {
+		t.Helper()
+		timer := time.NewTimer(5 * time.Second)
+		defer timer.Stop()
+		for {
+			view := normalizeTerminalScreen(screen.String())
+			if match(view) {
+				return view
+			}
+			select {
+			case <-changed:
+			case <-timer.C:
+				t.Fatalf("timed out; terminal:\n%s", view)
+			}
+		}
+	}
+	send := func(text string) {
+		t.Helper()
+		if _, err := io.WriteString(ptmx, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	waitFor(func(s string) bool { return strings.HasSuffix(s, "user:") })
+	send("hello\r")
+	first := waitFor(func(s string) bool {
+		return strings.Contains(s, stateTestRow("total requests", "1")) && strings.HasSuffix(s, "user:")
+	})
+	answer := strings.Index(first, "ANSWER")
+	stats := strings.Index(first, "request:")
+	if answer < 0 || stats < answer || !strings.Contains(first, stateTestRow("input tokens", "10")) || !strings.Contains(first, stateTestRow("output tokens", "5")) {
+		t.Fatal(first)
+	}
+	// Clear and change model without resetting this process's accounting.
+	send("/clear\r")
+	waitFor(func(s string) bool { return strings.Contains(s, "cleared") && strings.HasSuffix(s, "user:") })
+	send("/model other-model\r")
+	waitFor(func(s string) bool { return strings.Contains(s, "other-model") && strings.HasSuffix(s, "user:") })
+	send("again\r")
+	second := waitFor(func(s string) bool {
+		return strings.Contains(s, stateTestRow("total requests", "2")) && strings.HasSuffix(s, "user:")
+	})
+	if !strings.Contains(second, "~") || !strings.Contains(second, stateTestRow("total cost", "$0.000000")) {
+		t.Fatal(second)
+	}
+	send("/state\r")
+	stateView := waitFor(func(s string) bool {
+		return strings.Contains(s, "\n"+stateTestRow("total cost", "$0.000000")) &&
+			strings.Contains(s, "\n"+stateTestRow("platform name", "ollama")) && strings.HasSuffix(s, "user:")
+	})
+	if !strings.Contains(stateView, "\n"+stateTestRow("model name", "other-model")) {
+		t.Fatal(stateView)
+	}
+	if len(requests) != 2 {
+		t.Fatalf("unexpected request count: %d", len(requests))
+	}
+	send("\x04")
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		waited = true
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("CLI did not exit")
+	}
+}
+
 func TestEditorHistoryTerminalRendering(t *testing.T) {
 	for _, size := range []struct {
 		width, rows int

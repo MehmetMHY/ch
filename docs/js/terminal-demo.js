@@ -258,6 +258,48 @@ export function initTerminalDemo() {
     await sceneBreak();
 
     await command([
+      { text: "ch", cls: "acc" },
+      { text: " ", cls: null },
+      { text: "-v", cls: "flag" },
+      { text: " ", cls: null },
+      { text: '"hi"', cls: "str" },
+    ]);
+    await output([
+      { text: "Hi! How can I help?\n\n", cls: null },
+      { text: "request:          ", cls: "acc" },
+      { text: "openai/gpt-5.4-mini\n", cls: "ok" },
+      { text: "input tokens:     ", cls: "acc" },
+      { text: "134\n", cls: "ok" },
+      { text: "output tokens:    ", cls: "acc" },
+      { text: "10\n", cls: "ok" },
+      { text: "request tokens:   ", cls: "acc" },
+      { text: "144\n", cls: "ok" },
+      { text: "cached tokens:    ", cls: "acc" },
+      { text: "0\n", cls: "ok" },
+      { text: "reasoning tokens: ", cls: "acc" },
+      { text: "0\n", cls: "ok" },
+      { text: "request duration: ", cls: "acc" },
+      { text: "930ms\n", cls: "ok" },
+      { text: "to first token:   ", cls: "acc" },
+      { text: "930ms\n", cls: "ok" },
+      { text: "output speed:     ", cls: "acc" },
+      { text: "10.75 tokens/seconds\n", cls: "ok" },
+      { text: "request cost:     ", cls: "acc" },
+      { text: "~$0.000018\n", cls: "warn" },
+      { text: "total requests:   ", cls: "acc" },
+      { text: "1\n", cls: "ok" },
+      { text: "total input:      ", cls: "acc" },
+      { text: "134\n", cls: "ok" },
+      { text: "total output:     ", cls: "acc" },
+      { text: "10\n", cls: "ok" },
+      { text: "total duration:   ", cls: "acc" },
+      { text: "930ms\n", cls: "ok" },
+      { text: "total cost:       ", cls: "acc" },
+      { text: "~$0.000018\n\n", cls: "warn" },
+    ]);
+    await sceneBreak();
+
+    await command([
       { text: "git", cls: "acc" },
       { text: " diff ", cls: null },
       { text: "|", cls: "dim" },
@@ -289,7 +331,7 @@ export function initTerminalDemo() {
         text: "1. install with curl | bash\n2. set OPENAI_API_KEY or switch providers\n3. run ",
         cls: null,
       },
-      { text: "ch -v", cls: "acc" },
+      { text: "ch --version", cls: "acc" },
       {
         text: " to verify version metadata\n4. try a direct prompt, then interactive mode\n\n",
       },
@@ -444,18 +486,20 @@ export function initTerminalDemo() {
     ]);
     await prompt([{ text: "/state", cls: "flag" }]);
     await output([
-      { text: "date:", cls: "acc" },
-      { text: " 2026-11-30 10:15:00 UTC\n", cls: null },
-      { text: "platform:", cls: "acc" },
-      { text: " openrouter\n", cls: "platform" },
-      { text: "model:", cls: "acc" },
-      { text: " anthropic/claude-3.5-sonnet\n", cls: "model" },
-      { text: "reasoning:", cls: "acc" },
-      { text: " high\n", cls: null },
-      { text: "chats:", cls: "acc" },
-      { text: " 0\n", cls: null },
-      { text: "tokens:", cls: "acc" },
-      { text: " 37\n", cls: null },
+      { text: "current date:     ", cls: "acc" },
+      { text: "2026-12-19 12:20:55 MST\n", cls: "warn" },
+      { text: "platform name:    ", cls: "acc" },
+      { text: "openrouter\n", cls: "platform" },
+      { text: "model name:       ", cls: "acc" },
+      { text: "anthropic/claude-3.5-sonnet\n", cls: "model" },
+      { text: "reasoning mode:   ", cls: "acc" },
+      { text: "high\n", cls: "model" },
+      { text: "total chats:      ", cls: "acc" },
+      { text: "0\n", cls: "ok" },
+      { text: "total tokens:     ", cls: "acc" },
+      { text: "37\n", cls: null },
+      { text: "total cost:       ", cls: "acc" },
+      { text: "$0.000000\n", cls: "ok" },
     ]);
     await prompt([
       { text: "/load", cls: "flag" },
@@ -500,7 +544,7 @@ export function initTerminalDemo() {
       { text: '"continue where we left off"', cls: "str" },
     ]);
     await output([
-      { text: "loaded latest session and sent follow-up prompt\n" },
+      { text: "loaded latest session and sent follow-up prompt\n\n" },
     ]);
 
     // drop back to the prompt, cursor waits for the next query

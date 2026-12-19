@@ -98,8 +98,9 @@ ch "What are the key features of Go programming language?"
 - **Raw Session Export**: Choose **raw export** in `/e` to save the current chat as resumable session JSON in the current directory, keeping its session filename or using a name supplied with `/e snapshot.json`
 - **AI-Suggested Filenames**: When exporting, the current model proposes short snake_case filenames based on chat context. Configurable and fully optional, with a graceful fallback to the deterministic hash-based names.
 - **Code Block Export**: Extract and save markdown code blocks with proper file extensions
-- **Session State Viewer**: Check current session details like model, platform, session file, and token usage
+- **Session State Viewer**: Check aligned session details like model, platform, session file, token usage, and current-run cost
 - **Token Counting**: Estimate token usage for files or piped stdin with model-aware tokenization
+- **Verbose Response Stats**: Opt in with `-v` / `--verbose` for aligned, colored usage, timing, output speed, and USD cost statistics on stderr, including totals for the current CLI run
 - **Text Editor Integration**: Use your preferred editor for complex prompts
 - **Dynamic Switching**: Change models and platforms mid-conversation
 - **Smart Model Sorting**: Model lists are sorted newest-first using API-provided timestamps, with alphabetical fallback for platforms that don't provide them
@@ -276,7 +277,7 @@ For persistent configuration, create `~/.ch/config.json` to override default set
 - `image_control` - Interactive command key for managing native images (default: `!i`)
 - `image_max_size_mb` - Maximum size per native image in MiB (default: 10)
 - `image_max_total_size_mb` - Maximum total native image bytes in MiB per session and per request (default: 40). Session storage counts disabled images too; requests count only images being sent
-- `models_dev_enabled` - Enable/disable network lookups to [Models.dev](https://models.dev/) for reasoning-effort and image-input capabilities (default: true). With no available metadata, reasoning values and image capabilities are unverified; `/state` labels an unverified reasoning effort as `high (unverified)`. Existing cached metadata may still be used when network lookups are disabled
+- `models_dev_enabled` - Enable/disable network lookups to [Models.dev](https://models.dev/) for reasoning-effort/image-input capabilities, compression context limits, and optional `--verbose` pricing (default: true). With no available metadata, reasoning values and image capabilities are unverified; `/state` labels an unverified reasoning effort as `high (unverified)`. Existing cached metadata may still be used when network lookups are disabled
 - `models_dev_refresh_hours` - Cache refresh interval in hours for the Models.dev catalog (default: 24). Set to 168 for weekly refresh
 - `compress_history` - Interactive command key for compressing conversation history (default: `!z`)
 - `compress_min_tokens` - Minimum token count in the active context before `/z` will fire (default: 4000). Below this threshold compression is skipped
@@ -306,8 +307,14 @@ ch
 # direct query
 ch "Explain quantum computing"
 
-# show version
+# response statistics, in either mode (put flags before the prompt)
 ch -v
+ch -v "Explain quantum computing"
+ch --verbose "Explain quantum computing"
+ch --verbose -p ollama -m llama3 "Hello"
+ch --verbose "Explain Go" > answer.txt  # stats stay on stderr
+
+# show version
 ch --version
 
 # platform-specific query
@@ -420,7 +427,7 @@ The default shell shortcuts remain distinct: `!` and `!!` run or record shell co
 
 - **`/q` / `/quit`** - exit interface
 - **`/h` / `/help`** - help page
-- **`/state`** - show current state without opening help, including the session filename when session saving is active. Takes no arguments and has no `!state` alias or config setting. Existing configured bindings and their aliases take precedence if they conflict with `/state`.
+- **`/state`** - show current state without opening help, using `current date`, `filename` (when session saving is active), `platform name`, `model name`, `reasoning mode`, `total chats`, `total tokens`, and `total cost` rows. All values align with verbose stats using the same compact spacing. Cost is for this CLI run, using the same `~` estimate marker and partial/unpriced warnings as verbose totals; it is not historical session cost. Works without `--verbose` using provider-reported costs or existing cached pricing; missing prices show `unknown`, and a fresh run with no requests shows zero. Takes no arguments and has no `!state` alias or config setting. Existing configured bindings and their aliases take precedence if they conflict with `/state`.
 - **`>state`** - retained help page option with the same output as `/state`.
 - **`/c` / `/clear`** - clear chat history and loaded images, preserving the current `/i on/off` image-sending setting
 - **`/b` / `/backtrack`** - backtrack messages
@@ -449,6 +456,55 @@ The default shell shortcuts remain distinct: `!` and `!!` run or record shell co
 After saving and exiting `/t`, the complete prompt is added to the current run's input history as one entry, preserving line breaks. Press the Up arrow at `user:` to recall, edit, or resend it, including after a failed or cancelled request or after changing settings with `/r` or `/m`. Multiline prompts remain editable inline, with newline-aware redraws when editing or navigating history. `/t buff` also remembers its saved text, while only loading it into context. Input recall works with session saving disabled and with `-n`; it does not require a successful response. Empty input or an editor error adds no text to input history.
 
 ### Advanced Features
+
+**Response Statistics (`-v`, `--verbose`):**
+
+Enable `-v` or `--verbose` when starting Ch to print an aligned statistics block after each model response, in interactive or direct mode. There is no config setting or interactive toggle. Put the flag before positional arguments. Print-only utilities do not produce response statistics or initialize a provider just because this flag is present.
+
+> [!IMPORTANT]
+> `-v` now enables verbose stats. Use `ch --version` to print the version. Update any scripts that previously used `ch -v` to check the version.
+
+The block includes request input/output/total tokens, `cached tokens` and reasoning tokens when reported, request duration, `to first token`, `output speed`, request cost, and cumulative request count/input/output/cost/duration. Cumulative token and duration rows use `total input`, `total output`, and `total duration` to distinguish them from request metrics. Both verbose and state output pad labels to 17 characters before a separating space. Optional server timings, such as Ollama load and evaluation durations, appear only when returned; `cache writes` counts cache-write tokens and `prompt eval time` is the prompt-evaluation duration. Stats go exclusively to stderr, with cyan labels, green values, and yellow estimates/unavailable values on terminals. The request value is just `provider/model`, green on success and red on failure/interruption; failures also retain a separate request warning, including in plain text. Redirected stderr is plain text; `NO_COLOR` and `TERM=dumb` disable stats colors. Redirecting stdout does not disable terminal stderr colors.
+
+Illustrative output, not a live pricing quote:
+
+```text
+request:          openai/gpt-5.4-mini
+input tokens:     1200
+output tokens:    150
+request tokens:   1350
+request duration: 2.4s
+to first token:   300ms
+output speed:     62.50 tokens/seconds
+request cost:     ~$0.001200
+total requests:   3
+total input:      3200
+total output:     450
+total duration:   7.1s
+total cost:       ~$0.003400 (partial; 1 unpriced request(s))
+```
+
+Use `/state` during the same run to see aligned session details and the same current-run cost summary. For example, with session saving enabled:
+
+```text
+current date:     2026-12-19 12:20:55 MST
+filename:         ch_session_1797708045.json
+platform name:    openai
+model name:       gpt-5.4-mini
+reasoning mode:   default
+total chats:      1
+total tokens:     262
+total cost:       ~$0.003400 (partial; 1 unpriced request(s))
+```
+
+`total tokens` in `/state` is a text-token estimate of the current conversation content, not the accumulated provider usage shown in verbose `total input` and `total output`.
+
+- **Per-request availability:** Every request is handled independently, including after model/provider switches. Missing fields never reuse another request's values. Unsupported timing/rate metrics show `N/A`. Non-streaming requests have no measurable time to first token. Streaming timing begins with the first non-empty answer or reasoning chunk, even when thinking is hidden. Output speed is calculated as output tokens divided by the full request duration, including first-token latency, not gaps between buffered chunks. Rates use `tokens/seconds`. If the token count is estimated, speed is prefixed with `~` too. Output speed is available in both streaming and non-streaming mode. Ollama's compatible endpoint may omit native evaluation timings; Ch does not make extra native API calls to obtain them.
+- **Token fallback:** Provider counts take precedence. When absent, local text heuristics use roughly 4 characters/token for prose or 2.8 for syntax-dense code/JSON, plus chat framing overhead. Estimates use only the `~` prefix. Input counts include the full transmitted conversation on every call. Estimates exclude image pixels and unexposed reasoning; incomplete usage is disclosed. No token-counting API calls or arbitrary billing multipliers are used.
+- **Cost priority:** Provider-reported USD cost takes precedence, including explicit zero. Otherwise Ch estimates using the exact provider/model's Models.dev pricing, including cache/reasoning rates and the over-200K context tier when available. Catalog-derived costs always carry the `~` prefix and are not invoices. Missing pricing shows `unknown`; Ch never borrows another provider/model's average price. Localhost/loopback Ollama has zero API cost unless a cost is explicitly reported, excluding hardware/electricity. Remote Ollama endpoints are not assumed free.
+- **Independent metadata:** Ch fetches Models.dev itself; `index_ch` is not required. Verbose pricing reuses `~/.ch/cache/`, the configured refresh interval, and stale-cache fallback. Pricing refreshes have a 3-second timeout and network eligibility is retried at most once a minute during a run. With `models_dev_enabled: false`, only existing cached prices are used. Provider-reported costs and local Ollama do not trigger pricing lookups.
+- **Run-only totals:** Totals reset on each CLI launch and are never saved in sessions. Clearing, backtracking, restoring a session, or switching providers does not subtract already incurred usage. `total requests` counts request attempts, including failed/interrupted calls and auxiliary compression/AI filename calls, not just successful chat responses. Auxiliary calls contribute to totals but do not print their own blocks; their usage appears in the next response block or `/state`'s `total cost` row. Accounting runs quietly without `--verbose`, using reported costs and cache-only pricing; only verbose mode permits optional pricing network refreshes. Reading `/state`'s cost does not fetch pricing, send a provider request, or consume a pending verbose block. Total duration sums individual request durations, excluding typing/idle time, post-response rendering, and pricing lookups. Parallel auxiliary requests can therefore add up to more than elapsed wall-clock time.
+- **Failures and cancellations:** Recoverable usage is counted, with partial/billing-incomplete warnings. Missing billing data cannot be recovered reliably. A partial cost total is a known subtotal plus explicitly unpriced requests, not a complete spend figure; if no costs are available it stays `unknown`. Estimates and incomplete-usage warnings persist in cumulative totals after later requests start reporting exact data again.
 
 **Native Images (`/l`, `-l`, and `/i`):**
 
@@ -670,7 +726,7 @@ python3 run.py
 
 The server starts on port `8000` by default. If that port is taken, it automatically tries the next available port up to `8099`. Press `Ctrl+C` or `Ctrl+D` to stop the server.
 
-The landing page includes an animated terminal preview that plays a multi-scene tour of common Ch workflows (direct prompts, pipes, file/URL/web loading, YouTube scraping, codedump, provider/model switching, interactive commands, export, and continuation). It auto-follows while animating, supports manual scrolling, lets you click a command line to copy it, and degrades to fully readable static text without JavaScript.
+The landing page includes an animated terminal preview that plays a multi-scene tour of common Ch workflows (direct prompts, `-v` response statistics, pipes, file/URL/web loading, YouTube scraping, codedump, provider/model switching, aligned `/state` output with run cost, export, and continuation). Sample output and pricing are illustrative, and verbose stats use stderr. The preview auto-follows while animating, supports manual scrolling, lets you click a command line to copy it, and degrades to matching readable static text without JavaScript.
 
 ## Development
 
@@ -853,17 +909,18 @@ When using `./install.sh -b` for a local repository build, the installer checks 
 Check the installed version:
 
 ```bash
-ch -v
 ch --version
 ```
 
-This prints `ch <version>` and exits before any provider or config initialization, so it works without an API key.
+This prints `ch <version>` and exits before any provider or config initialization, so it works without an API key. `-v` is the short form of `--verbose`, not a version flag.
 
 Update the project version interactively:
 
 ```bash
 ./install.sh -v
 ```
+
+The installer's `-v` / `--version` maintenance option is separate from Ch's CLI flags and remains unchanged.
 
 This will:
 
@@ -942,7 +999,7 @@ If you want to safely remove all Ch temporary files without uninstalling the app
 
 This is useful for reclaiming disk space if temporary files from shell sessions, file loads, or other operations have accumulated.
 
-The Models.dev metadata cache is stored at `~/.ch/cache/` and can be safely removed if needed. Ch will re-fetch it on the next reasoning-effort or native-image capability lookup:
+The Models.dev metadata cache is stored at `~/.ch/cache/` and can be safely removed if needed. With metadata enabled, Ch re-fetches it on the next reasoning-effort, native-image, compression-limit, or verbose-pricing lookup:
 
 ```bash
 [ -d "${HOME}/.ch/cache/" ] && rm -rf "${HOME}/.ch/cache/"

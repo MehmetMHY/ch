@@ -25,12 +25,14 @@ type Manager struct {
 	config                  *types.Config
 	reasoningEffort         string // configured/session preference; "" = omit
 	reasoningEffortExplicit bool   // CLI and !r choices supersede model-pattern defaults
+	verbose                 *verboseRun
 }
 
 // NewManager creates a new platform manager
 func NewManager(config *types.Config) *Manager {
 	return &Manager{
-		config: config,
+		config:  config,
+		verbose: &verboseRun{},
 	}
 }
 
@@ -113,7 +115,9 @@ func (m *Manager) Initialize() error {
 		if apiKey == "" {
 			return fmt.Errorf("OPENAI_API_KEY environment variable is required for OpenAI platform")
 		}
-		m.client = openai.NewClient(apiKey)
+		clientConfig := openai.DefaultConfig(apiKey)
+		clientConfig.HTTPClient = statsHTTPClient{clientConfig.HTTPClient}
+		m.client = openai.NewClientWithConfig(clientConfig)
 		m.config.CurrentBaseURL = ""
 		return nil
 	}
@@ -143,6 +147,7 @@ func (m *Manager) Initialize() error {
 	}
 	m.config.CurrentBaseURL = baseURL
 	clientConfig.BaseURL = baseURL
+	clientConfig.HTTPClient = statsHTTPClient{clientConfig.HTTPClient}
 	m.client = openai.NewClientWithConfig(clientConfig)
 
 	return nil
@@ -189,7 +194,13 @@ func (m *Manager) SendSilentChatRequestWithContext(ctx context.Context, messages
 		Stream:   false,
 	}
 
-	resp, err := m.client.CreateChatCompletion(ctx, req)
+	stats := m.startStats(openaiMessages, model, false, true)
+	complete := false
+	defer func() { m.finishStats(stats, complete) }()
+	resp, err := m.client.CreateChatCompletion(statsContext(ctx, stats), req)
+	if stats != nil {
+		stats.observeSDKFallback(resp)
+	}
 	if err != nil {
 		if ctx.Err() == context.Canceled {
 			return "", fmt.Errorf("request was interrupted")
@@ -198,6 +209,7 @@ func (m *Manager) SendSilentChatRequestWithContext(ctx context.Context, messages
 	}
 
 	if len(resp.Choices) > 0 {
+		complete = ctx.Err() == nil
 		return resp.Choices[0].Message.Content, nil
 	}
 
@@ -678,7 +690,13 @@ func (m *Manager) sendNonStreamingRequest(openaiMessages []openai.ChatCompletion
 		*streamingCancel = nil
 	}()
 
-	resp, err := m.client.CreateChatCompletion(ctx, req)
+	stats := m.startStats(openaiMessages, model, false, !applyReasoningEffort)
+	complete := false
+	defer func() { m.finishStats(stats, complete) }()
+	resp, err := m.client.CreateChatCompletion(statsContext(ctx, stats), req)
+	if stats != nil {
+		stats.observeSDKFallback(resp)
+	}
 
 	if err != nil {
 		if ctx.Err() == context.Canceled {
@@ -688,6 +706,7 @@ func (m *Manager) sendNonStreamingRequest(openaiMessages []openai.ChatCompletion
 	}
 
 	if len(resp.Choices) > 0 {
+		complete = ctx.Err() == nil
 		fullResponse := resp.Choices[0].Message.Content
 		return fullResponse, nil
 	}
@@ -714,6 +733,16 @@ func (m *Manager) sendStreamingRequest(openaiMessages []openai.ChatCompletionMes
 		*streamingCancel = nil
 	}()
 
+	stats := m.startStats(openaiMessages, model, true, false)
+	complete := false
+	defer func() { m.finishStats(stats, complete) }()
+	if stats != nil && m.verbose.enabled {
+		// Do not impose OpenAI-specific options on unknown compatibility endpoints.
+		switch m.config.CurrentPlatform {
+		case "openai", "openrouter", "groq", "xai", "ollama", "together", "google", "mistral":
+			req.StreamOptions = &openai.StreamOptions{IncludeUsage: true}
+		}
+	}
 	stream, err := m.client.CreateChatCompletionStream(ctx, req)
 	if err != nil {
 		return "", err
@@ -749,6 +778,7 @@ func (m *Manager) sendStreamingRequest(openaiMessages []openai.ChatCompletionMes
 			return "", err
 		}
 
+		stats.observe(rawBytes)
 		var chunk streamChunk
 		if err := json.Unmarshal(rawBytes, &chunk); err != nil || len(chunk.Choices) == 0 {
 			continue
@@ -780,6 +810,7 @@ func (m *Manager) sendStreamingRequest(openaiMessages []openai.ChatCompletionMes
 	}
 
 	fmt.Println()
+	complete = ctx.Err() == nil
 	return response.String(), nil
 }
 

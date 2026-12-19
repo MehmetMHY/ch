@@ -84,13 +84,14 @@ type ModelsDevOption struct {
 }
 
 // ModelsDevCost holds provider-specific pricing per million tokens.
-// Retained in cache for future cost estimation; not displayed yet.
+// Pointers distinguish missing prices from explicitly free tokens.
 type ModelsDevCost struct {
-	Input      float64 `json:"input,omitempty"`
-	Output     float64 `json:"output,omitempty"`
-	Reasoning  float64 `json:"reasoning,omitempty"`
-	CacheRead  float64 `json:"cache_read,omitempty"`
-	CacheWrite float64 `json:"cache_write,omitempty"`
+	Input           *float64       `json:"input,omitempty"`
+	Output          *float64       `json:"output,omitempty"`
+	Reasoning       *float64       `json:"reasoning,omitempty"`
+	CacheRead       *float64       `json:"cache_read,omitempty"`
+	CacheWrite      *float64       `json:"cache_write,omitempty"`
+	ContextOver200K *ModelsDevCost `json:"context_over_200k,omitempty"`
 }
 
 // ModelsDevLimit holds the model's token limits from api.json.
@@ -168,6 +169,10 @@ func getModelsDevClient() *modelsDevClient {
 // cache is stale and metadata is enabled. It never panics; on any failure
 // it returns the last-known-good cache or nil.
 func (c *modelsDevClient) catalogForConfig(cfg *types.Config) ModelsDevCatalog {
+	return c.catalogWithTimeout(cfg, ModelsDevFetchTimeout)
+}
+
+func (c *modelsDevClient) catalogWithTimeout(cfg *types.Config, timeout time.Duration) ModelsDevCatalog {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -178,7 +183,8 @@ func (c *modelsDevClient) catalogForConfig(cfg *types.Config) ModelsDevCatalog {
 		}
 		c.catalog = c.loadCacheFromDisk()
 		c.loaded = true
-		c.catalogTime = time.Now()
+		// Cache-only accounting must not mark stale prices/capabilities fresh.
+		c.catalogTime = time.Unix(c.loadMetaFromDisk().FetchedAt, 0)
 		return c.catalog
 	}
 
@@ -203,7 +209,7 @@ func (c *modelsDevClient) catalogForConfig(cfg *types.Config) ModelsDevCatalog {
 	}
 
 	// Cache is stale or absent: try a network refresh.
-	fetched, etag, ok := c.fetchFromNetwork()
+	fetched, etag, ok := c.fetchWithTimeout(timeout)
 	if ok {
 		c.catalog = fetched
 		c.catalogTime = time.Now()
@@ -250,7 +256,11 @@ func (c *modelsDevClient) loadMetaFromDisk() modelsDevMeta {
 // fetchFromNetwork downloads and parses api.json. Returns the catalog,
 // an ETag (if supplied), and ok=false on any error.
 func (c *modelsDevClient) fetchFromNetwork() (ModelsDevCatalog, string, bool) {
-	client := &http.Client{Timeout: ModelsDevFetchTimeout}
+	return c.fetchWithTimeout(ModelsDevFetchTimeout)
+}
+
+func (c *modelsDevClient) fetchWithTimeout(timeout time.Duration) (ModelsDevCatalog, string, bool) {
+	client := &http.Client{Timeout: timeout}
 
 	req, err := http.NewRequest("GET", ModelsDevURL, nil)
 	if err != nil {

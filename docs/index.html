@@ -241,13 +241,32 @@
         <pre
           id="demo"
           tabindex="0"
-          aria-label="Example Ch session"
+          aria-label="Example Ch commands, verbose response stats, and session state"
         ><code id="demo-content"><span class="dim">$</span> <span class="acc">ch</span> <span class="str">"Explain goroutines in Go in 4 bullets"</span>
 Goroutines are lightweight functions scheduled by the Go runtime, not one OS thread each.
 - start one with <span class="acc">go</span> f() and keep the caller moving
 - communicate with channels when ownership should move between tasks
 - use sync.WaitGroup or context.Context so work has a clean lifecycle
 - prefer small, boring goroutines over hidden global background work
+
+<span class="dim">$</span> <span class="acc">ch</span> <span class="flag">-v</span> <span class="str">"hi"</span>
+Hi! How can I help?
+
+<span class="acc">request:          </span><span class="ok">openai/gpt-5.4-mini</span>
+<span class="acc">input tokens:     </span><span class="ok">134</span>
+<span class="acc">output tokens:    </span><span class="ok">10</span>
+<span class="acc">request tokens:   </span><span class="ok">144</span>
+<span class="acc">cached tokens:    </span><span class="ok">0</span>
+<span class="acc">reasoning tokens: </span><span class="ok">0</span>
+<span class="acc">request duration: </span><span class="ok">930ms</span>
+<span class="acc">to first token:   </span><span class="ok">930ms</span>
+<span class="acc">output speed:     </span><span class="ok">10.75 tokens/seconds</span>
+<span class="acc">request cost:     </span><span class="warn">~$0.000018</span>
+<span class="acc">total requests:   </span><span class="ok">1</span>
+<span class="acc">total input:      </span><span class="ok">134</span>
+<span class="acc">total output:     </span><span class="ok">10</span>
+<span class="acc">total duration:   </span><span class="ok">930ms</span>
+<span class="acc">total cost:       </span><span class="warn">~$0.000018</span>
 
 <span class="dim">$</span> <span class="acc">git</span> diff <span class="dim">|</span> <span class="acc">ch</span> <span class="str">"summarize the risky changes"</span>
 <span class="warn">Risk summary:</span>
@@ -259,7 +278,7 @@ Goroutines are lightweight functions scheduled by the Go runtime, not one OS thr
 <span class="ok">Checklist:</span>
 1. install with curl | bash
 2. set OPENAI_API_KEY or switch providers
-3. run <span class="acc">ch -v</span> to verify version metadata
+3. run <span class="acc">ch --version</span> to verify version metadata
 4. try a direct prompt, then interactive mode
 
 <span class="dim">$</span> <span class="acc">ch</span> <span class="flag">-s</span> <span class="path">https://youtube.com/watch?v=AH0xG1iStf4</span>
@@ -301,12 +320,13 @@ interactive session started
 <span class="prompt">user:</span> /reasoning high
 <span class="ok">reasoning:</span> high
 <span class="prompt">user:</span> /state
-<span class="acc">date:</span> 2026-11-30 10:15:00 UTC
-<span class="acc">platform:</span> <span class="platform">openrouter</span>
-<span class="acc">model:</span> <span class="model">anthropic/claude-3.5-sonnet</span>
-<span class="acc">reasoning:</span> high
-<span class="acc">chats:</span> 0
-<span class="acc">tokens:</span> 37
+<span class="acc">current date:     </span><span class="warn">2026-12-19 12:20:55 MST</span>
+<span class="acc">platform name:    </span><span class="platform">openrouter</span>
+<span class="acc">model name:       </span><span class="model">anthropic/claude-3.5-sonnet</span>
+<span class="acc">reasoning mode:   </span><span class="model">high</span>
+<span class="acc">total chats:      </span><span class="ok">0</span>
+<span class="acc">total tokens:     </span>37
+<span class="acc">total cost:       </span><span class="ok">$0.000000</span>
 <span class="prompt">user:</span> /load ./internal/config
 <span class="ok">loaded</span> 6 files into context
 <span class="prompt">user:</span> What config behavior should tests protect?
@@ -314,6 +334,7 @@ Protect env overrides, explicit false booleans, shallow_load_dirs defaults, and 
 <span class="prompt">user:</span> /export config_notes.txt
 <span class="ok">exported chat:</span> config_notes.txt
 <span class="prompt">user:</span> /z
+<span class="warn">compressing: 1 chunk, 4 parallel</span>
 <span class="ok">compressed summary (through turn 5):</span>
 Env overrides, explicit false booleans, shallow_load_dirs, provider key mapping, export sanitization.
 <span class="prompt">user:</span> /q
@@ -328,6 +349,8 @@ loaded latest session and sent follow-up prompt
           <span class="hint-desktop"
             >click cmd to copy &middot; arrow keys or drag to scroll</span
           >
+          <br />
+          <span>illustrative output and pricing; verbose stats use stderr</span>
         </p>
       </div>
 
@@ -419,13 +442,15 @@ loaded latest session and sent follow-up prompt
           </div>
         </div>
         <div class="feature">
-          <div class="feature-title">Sessions</div>
+          <div class="feature-title">Sessions & Stats</div>
           <div class="feature-desc">
-            Optionally persist sessions, backtrack through history, compress
-            long conversations to save tokens without losing context, and search
-            previous chats instantly using
-            <a href="https://github.com/junegunn/fzf" class="quiet">fzf</a
-            >-powered fuzzy matching.
+            Optionally save and restore chats, search with
+            <a href="https://github.com/junegunn/fzf" class="quiet">fzf</a>,
+            backtrack, and compress context. Use <code>/state</code> for aligned
+            details and run costs, or <code>-v</code> /
+            <code>--verbose</code> for token usage, output speed, and USD costs
+            on stderr. Estimates use <code>~</code>; unavailable prices stay
+            unknown.
           </div>
         </div>
         <div class="feature">
