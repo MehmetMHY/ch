@@ -101,7 +101,7 @@ func TestVerboseUsageChangesPerRequest(t *testing.T) {
 			if !s.inputEstimated || !s.outputEstimated || *s.output != estimateStatsTokens("answerhidden but counted") || s.cost != nil || s.cached != nil || s.reasoning != nil {
 				t.Fatalf("stale or missing fallback data: %+v", s)
 			}
-			if !strings.Contains(statsValue(t, out, "total cost"), "partial; 1 unpriced") {
+			if statsValue(t, out, "total cost") != "$0.125000" || m.verbose.total.unpriced != 1 {
 				t.Fatal(out)
 			}
 		case 2:
@@ -617,8 +617,8 @@ func TestQuietRunCostAccounting(t *testing.T) {
 	}{
 		{"reported", `{"prompt_tokens":100,"completion_tokens":20,"cost":0.01}`, "$0.010000", false},
 		{"cached", `{"prompt_tokens":100,"completion_tokens":20}`, "~$0.010140", false},
-		{"missing", `{"prompt_tokens":100,"completion_tokens":20}`, "~$0.010140 (partial; 1 unpriced request(s))", false},
-		{"auxiliary", `{"prompt_tokens":100,"completion_tokens":20,"cost":0.02}`, "~$0.030140 (partial; 1 unpriced request(s))", true},
+		{"missing", `{"prompt_tokens":100,"completion_tokens":20}`, "~$0.010140", false},
+		{"auxiliary", `{"prompt_tokens":100,"completion_tokens":20,"cost":0.02}`, "~$0.030140", true},
 	} {
 		s := m.startStats(nil, tc.model, false, tc.auxiliary)
 		s.observe([]byte(`{"usage":` + tc.usage + `}`))

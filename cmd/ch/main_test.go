@@ -1406,7 +1406,7 @@ func TestStateCostAndAlignment(t *testing.T) {
 	}{
 		{name: "fresh", want: "$0.000000"},
 		{name: "reported", costs: []string{"0.0123"}, want: "$0.012300"},
-		{name: "partial", costs: []string{"0.0123", ""}, want: "$0.012300 (partial; 1 unpriced request(s))"},
+		{name: "partial", costs: []string{"0.0123", ""}, want: "$0.012300"},
 		{name: "unknown", costs: []string{""}, want: "unknown"},
 		{name: "local", costs: []string{""}, local: true, want: "$0.000000"},
 	} {

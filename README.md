@@ -481,7 +481,7 @@ total requests:   3
 total input:      3200
 total output:     450
 total duration:   7.1s
-total cost:       ~$0.003400 (partial; 1 unpriced request(s))
+total cost:       ~$0.003400
 ```
 
 Use `/state` during the same run to see aligned session details and the same current-run cost summary. For example, with session saving enabled:
@@ -494,7 +494,7 @@ model name:       gpt-5.4-mini
 reasoning mode:   default
 total chats:      1
 total tokens:     262
-total cost:       ~$0.003400 (partial; 1 unpriced request(s))
+total cost:       ~$0.003400
 ```
 
 `total tokens` in `/state` is a text-token estimate of the current conversation content, not the accumulated provider usage shown in verbose `total input` and `total output`.
@@ -504,7 +504,7 @@ total cost:       ~$0.003400 (partial; 1 unpriced request(s))
 - **Cost priority:** Provider-reported USD cost takes precedence, including explicit zero. Otherwise Ch estimates using the exact provider/model's Models.dev pricing, including cache/reasoning rates and the over-200K context tier when available. Catalog-derived costs always carry the `~` prefix and are not invoices. Missing pricing shows `unknown`; Ch never borrows another provider/model's average price. Localhost/loopback Ollama has zero API cost unless a cost is explicitly reported, excluding hardware/electricity. Remote Ollama endpoints are not assumed free.
 - **Independent metadata:** Ch fetches Models.dev itself; `index_ch` is not required. Verbose pricing reuses `~/.ch/cache/`, the configured refresh interval, and stale-cache fallback. Pricing refreshes have a 3-second timeout and network eligibility is retried at most once a minute during a run. With `models_dev_enabled: false`, only existing cached prices are used. Provider-reported costs and local Ollama do not trigger pricing lookups.
 - **Run-only totals:** Totals reset on each CLI launch and are never saved in sessions. Clearing, backtracking, restoring a session, or switching providers does not subtract already incurred usage. `total requests` counts request attempts, including failed/interrupted calls and auxiliary compression/AI filename calls, not just successful chat responses. Auxiliary calls contribute to totals but do not print their own blocks; their usage appears in the next response block or `/state`'s `total cost` row. Accounting runs quietly without `--verbose`, using reported costs and cache-only pricing; only verbose mode permits optional pricing network refreshes. Reading `/state`'s cost does not fetch pricing, send a provider request, or consume a pending verbose block. Total duration sums individual request durations, excluding typing/idle time, post-response rendering, and pricing lookups. Parallel auxiliary requests can therefore add up to more than elapsed wall-clock time.
-- **Failures and cancellations:** Recoverable usage is counted, with partial/billing-incomplete warnings. Missing billing data cannot be recovered reliably. A partial cost total is a known subtotal plus explicitly unpriced requests, not a complete spend figure; if no costs are available it stays `unknown`. Estimates and incomplete-usage warnings persist in cumulative totals after later requests start reporting exact data again.
+- **Failures and cancellations:** Recoverable usage is counted, with partial/billing-incomplete usage warnings. Missing billing data cannot be recovered reliably. When some requests have no price, the displayed cost is only the known subtotal and does not identify unpriced requests; it may therefore understate actual spend. If no costs are available it stays `unknown`. Estimates and incomplete-usage warnings persist in cumulative totals after later requests start reporting exact data again.
 
 **Native Images (`/l`, `-l`, and `/i`):**
 

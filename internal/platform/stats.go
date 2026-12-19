@@ -84,11 +84,7 @@ func (t runTotals) costSummary() string {
 	if t.priced == 0 {
 		return "unknown"
 	}
-	value := statsCostValue(&t.cost, t.costEstimated)
-	if t.unpriced > 0 {
-		value += fmt.Sprintf(" (partial; %d unpriced request(s))", t.unpriced)
-	}
-	return value
+	return statsCostValue(&t.cost, t.costEstimated)
 }
 
 func (m *Manager) startStats(messages []openai.ChatCompletionMessage, model string, streaming, auxiliary bool) *requestStats {
