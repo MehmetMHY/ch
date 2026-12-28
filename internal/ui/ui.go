@@ -174,7 +174,7 @@ func (t *Terminal) ShowHelp() {
 	fmt.Printf("  run 'ch' for interactive. use '%s' for help.\n", t.primaryCommandKey(t.config.HelpKey))
 	fmt.Println("  Ch commands use / (e.g. /m); existing ! aliases still work. custom bindings are respected.")
 	fmt.Println("  full-name slash aliases are also available (e.g. /model, /platform, /help). no new ! aliases.")
-	fmt.Println("  /state shows current state and run cost, just like >state in the help picker. no arguments or ! alias.")
+	fmt.Println("  /state shows current state and session cost, just like >state in the help picker. no arguments or ! alias.")
 	fmt.Println("  shell shortcuts ! and !! are unchanged; /, //, and //x are not shell shortcuts.")
 	fmt.Printf("  %s [on|off] manages native images; no argument opens the image picker.\n", t.primaryCommandKey(t.config.ImageControl))
 	fmt.Printf("  loading images with %s off adds OCR text when available.\n", t.primaryCommandKey(t.config.ImageControl))

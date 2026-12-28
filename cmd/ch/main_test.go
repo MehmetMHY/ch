@@ -1494,7 +1494,7 @@ func TestStateCostAndAlignment(t *testing.T) {
 						t.Fatal("reading state sent a provider request")
 					}
 					cm.ClearHistory()
-					if cm.RunCostSummary() != tc.want {
+					if cm.SessionCostSummary() != tc.want {
 						t.Fatal("clear subtracted already incurred cost")
 					}
 				})
@@ -1917,6 +1917,60 @@ func TestPrintSessionHistory(t *testing.T) {
 		"\033[92mstandalone response\033[0m\n"
 	if out != want {
 		t.Fatalf("unexpected session history output:\ngot: %q\nwant: %q", out, want)
+	}
+}
+
+func TestContinueSessionCost(t *testing.T) {
+	stripANSI := regexp.MustCompile("\x1b\\[[0-9;]*m")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("OPENAI_API_KEY", "")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"choices":[{"message":{"content":"answer"}}],"usage":{"cost":0.25}}`)
+	}))
+	defer server.Close()
+	writeChConfig(t, home, map[string]interface{}{
+		"enable_session_save": true, "models_dev_enabled": false,
+		"slow_model_patterns": []string{".*"},
+		"platforms": map[string]interface{}{
+			"ollama": map[string]interface{}{"name": "ollama", "base_url": server.URL + "/v1"},
+		},
+	})
+	writeSessionFile(t, home, "ch_session_latest.json", types.SessionFile{
+		Timestamp: 1783804936, Platform: "ollama", Model: "local", BaseURL: server.URL + "/v1",
+		ChatHistory: []types.ChatHistory{
+			{User: "S"},
+			{User: "Loaded: file", Context: "abcdefgh"},
+			{User: "ask", Bot: "yes", Platform: "openai", Model: "a"},
+			{User: "more", Bot: "done", Platform: "openai", Model: "b"},
+		},
+	})
+	check := func(want string) {
+		t.Helper()
+		out := runWithPreparedHome(t, testBinPath, home, "-c", "/state")
+		if !strings.Contains(stripANSI.ReplaceAllString(out, ""), stateTestRow("total cost", want)) {
+			t.Fatalf("expected session cost %s, got %s", want, out)
+		}
+	}
+	check("unknown")
+	cache := filepath.Join(home, ".ch", "cache")
+	if err := os.MkdirAll(cache, 0700); err != nil {
+		t.Fatal(err)
+	}
+	prices := `{"openai":{"models":{"a":{"cost":{"input":1,"output":2}},"b":{"cost":{"input":3,"output":4}}}}}`
+	if err := os.WriteFile(filepath.Join(cache, "models_dev.json"), []byte(prices), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// 19 input + 1 output on a, then 29 input + 1 output on b.
+	check("~$0.000112")
+	for _, want := range []string{"~$0.250112", "~$0.500112"} {
+		out := runWithPreparedHome(t, testBinPath, home, "-c", "continue")
+		if !strings.Contains(out, "answer") {
+			t.Fatalf("continuation failed: %s", out)
+		}
+		check(want)
 	}
 }
 

@@ -2034,7 +2034,7 @@ func handleShowState(chatManager *chat.Manager, terminal *ui.Terminal, state *ty
 	row("reasoning mode", reasoningDesc, "\033[95m")
 	row("total chats", strconv.Itoa(chatCount), "\033[92m")
 	row("total tokens", strconv.Itoa(tokenCount), "\033[91m")
-	cost := chatManager.RunCostSummary()
+	cost := chatManager.SessionCostSummary()
 	costColor := "\033[92m"
 	if strings.HasPrefix(cost, "~") || strings.Contains(cost, "unknown") || strings.Contains(cost, "partial") {
 		costColor = "\033[93m"

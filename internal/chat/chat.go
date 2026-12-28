@@ -138,9 +138,8 @@ func (m *Manager) SetPlatformManager(pm *platform.Manager) {
 	m.platformManager = pm
 }
 
-// RunCostSummary reports this process's costs, not the restored conversation's.
-func (m *Manager) RunCostSummary() string {
-	return m.platformManager.RunCostSummary()
+func (m *Manager) SessionCostSummary() string {
+	return m.platformManager.SessionCostSummary()
 }
 
 // AddUserMessage adds a user message to the chat
@@ -389,6 +388,7 @@ func (m *Manager) currentSession() types.SessionFile {
 		Model:                   m.state.Config.CurrentModel,
 		BaseURL:                 m.state.Config.CurrentBaseURL,
 		ChatHistory:             m.state.ChatHistory,
+		Charges:                 m.platformManager.SessionCharges(),
 		ReasoningEffort:         m.state.ReasoningEffort,
 		ReasoningEffortExplicit: m.state.ReasoningEffortExplicit,
 		Compressions:            m.state.Compressions,
@@ -633,6 +633,7 @@ func loadSessionFile(fullPath string) (*types.SessionFile, error) {
 
 // RestoreSessionState restores the application state from a SessionFile
 func (m *Manager) RestoreSessionState(session *types.SessionFile) {
+	m.platformManager.RestoreSessionCharges(session)
 	m.state.Config.CurrentPlatform = session.Platform
 	m.state.Config.CurrentModel = session.Model
 	m.state.Config.CurrentBaseURL = session.BaseURL

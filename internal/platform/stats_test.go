@@ -637,6 +637,10 @@ func TestQuietRunCostAccounting(t *testing.T) {
 		t.Fatal("cache-only accounting changed the catalog's refresh age")
 	}
 	before := m.RunCostSummary()
+	saved := &types.SessionFile{Charges: m.SessionCharges()}
+	if m.SessionCostSummary() != before {
+		t.Fatal("session omitted auxiliary or estimated costs")
+	}
 	m.EnableVerbose()
 	if m.RunCostSummary() != before || m.verbose.total.requests != 4 {
 		t.Fatal("enabling verbose reset already tracked costs")
@@ -647,6 +651,11 @@ func TestQuietRunCostAccounting(t *testing.T) {
 	_ = m.RunCostSummary()
 	if m.verbose.pending != s {
 		t.Fatal("reading cost consumed the pending verbose response")
+	}
+	m.RestoreSessionCharges(saved)
+	m.RestoreSessionCharges(saved)
+	if m.SessionCostSummary() != before || m.RunCostSummary() != "~$0.040140" {
+		t.Fatal("restore must replace session costs and preserve run totals")
 	}
 	if got := NewManager(m.config).RunCostSummary(); got != "$0.000000" {
 		t.Fatalf("new run inherited costs: %s", got)

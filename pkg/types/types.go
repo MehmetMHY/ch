@@ -193,6 +193,19 @@ type ChatExport struct {
 	Entries    []ExportEntry `json:"entries"`
 }
 
+// SessionCharge keeps the original cost when known, or usage for later pricing.
+type SessionCharge struct {
+	USD        *float64 `json:"usd,omitempty"`
+	Estimated  bool     `json:"estimated,omitempty"`
+	Platform   string   `json:"platform,omitempty"`
+	Model      string   `json:"model,omitempty"`
+	Input      int64    `json:"input,omitempty"`
+	Output     int64    `json:"output,omitempty"`
+	Cached     *int64   `json:"cached,omitempty"`
+	CacheWrite *int64   `json:"cache_write,omitempty"`
+	Reasoning  *int64   `json:"reasoning,omitempty"`
+}
+
 // SessionFile represents a persistent session state saved to disk
 type SessionFile struct {
 	Timestamp               int64               `json:"timestamp"`
@@ -200,6 +213,7 @@ type SessionFile struct {
 	Model                   string              `json:"model"`
 	BaseURL                 string              `json:"base_url"`
 	ChatHistory             []ChatHistory       `json:"messages"`
+	Charges                 []SessionCharge     `json:"charges,omitempty"`
 	ReasoningEffort         string              `json:"reasoning_effort,omitempty"`
 	ReasoningEffortExplicit bool                `json:"reasoning_effort_explicit,omitempty"`
 	Compressions            []CompressionRecord `json:"compressions,omitempty"`

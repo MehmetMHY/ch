@@ -17,6 +17,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/MehmetMHY/ch/pkg/types"
 	"github.com/sashabaranov/go-openai"
 )
 
@@ -30,6 +31,7 @@ type verboseRun struct {
 	mu             sync.Mutex
 	enabled        bool // Print response blocks and permit pricing network refreshes.
 	total          runTotals
+	charges        []types.SessionCharge // Active session only, including restored requests.
 	pending        *requestStats
 	pricingMu      sync.Mutex
 	pricingNextTry time.Time
@@ -92,11 +94,7 @@ func (m *Manager) startStats(messages []openai.ChatCompletionMessage, model stri
 		return nil
 	}
 	s := &requestStats{platform: m.config.CurrentPlatform, model: model, streaming: streaming, auxiliary: auxiliary}
-	u, _ := url.Parse(m.config.CurrentBaseURL)
-	if u != nil && s.platform == "ollama" {
-		host := u.Hostname()
-		s.local = host == "localhost" || net.ParseIP(host).IsLoopback()
-	}
+	s.local = localOllama(s.platform, m.config.CurrentBaseURL)
 	var input int64 = 3 // Assistant reply framing.
 	for _, message := range messages {
 		input += 4 + estimateStatsTokens(message.Content)
@@ -112,6 +110,15 @@ func (m *Manager) startStats(messages []openai.ChatCompletionMessage, model stri
 	s.input, s.inputEstimated = &input, true
 	s.start = time.Now()
 	return s
+}
+
+func localOllama(platform, baseURL string) bool {
+	u, err := url.Parse(baseURL)
+	if err != nil || platform != "ollama" {
+		return false
+	}
+	host := u.Hostname()
+	return host == "localhost" || net.ParseIP(host).IsLoopback()
 }
 
 // estimateStatsTokens is intentionally local and deterministic. It estimates
@@ -295,6 +302,13 @@ func (m *Manager) finishStats(s *requestStats, complete bool) {
 	run := m.verbose
 	run.mu.Lock()
 	defer run.mu.Unlock()
+	charge := types.SessionCharge{USD: s.cost, Estimated: s.costEstimated}
+	if s.cost == nil && complete && !(s.images && s.inputEstimated) {
+		charge.Platform, charge.Model = s.platform, s.model
+		charge.Input, charge.Output = *s.input, *s.output
+		charge.Cached, charge.CacheWrite, charge.Reasoning = s.cached, s.cacheWrite, s.reasoning
+	}
+	run.charges = append(run.charges, charge)
 	t := &run.total
 	t.requests++
 	t.input += *s.input
@@ -334,6 +348,10 @@ func (m *Manager) estimateStatsCost(s *requestStats) *float64 {
 		run.pricingNextTry = time.Now().Add(time.Minute)
 	}
 	run.pricingMu.Unlock()
+	return m.catalogCost(catalog, s)
+}
+
+func (m *Manager) catalogCost(catalog ModelsDevCatalog, s *requestStats) *float64 {
 	provider := catalog[resolveModelsDevProvider(s.platform, m.config)]
 	model, ok := provider.Models[s.model]
 	if !ok {
