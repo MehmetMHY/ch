@@ -155,7 +155,7 @@ If adding a boolean config option:
 Notable config fields beyond the basics:
 
 - `shallow_load_dirs` - directories where file loading only includes direct children (depth 1). Has a built-in default list of large/high-level directories.
-- `slow_model_patterns` - model name substrings that trigger a loading animation instead of streaming (reasoning models).
+- `slow_model_patterns` - model name regexes that select non-streaming responses. Across providers, `sendChatRequest` starts `loading...` after 300 ms on terminal stdout only. The streaming output hook stops and joins the animation before visible reasoning or answer text; hidden reasoning does not stop it. The caller also stops it on return for non-streaming, errors, and cancellation. `TestVerboseInteractiveTerminal` gates fake reasoning and answers to verify spinner removal.
 - `ai_name_enable`, `ai_name_char_threshold`, `ai_name_count`, `ai_name_timeout_seconds`, `ai_name_prompt` - control AI-generated filename suggestions in the `!e` export flow.
 - `reasoning_effort` - default reasoning effort sent as root-level `reasoning_effort` in chat-completions requests (default: empty, which omits the parameter and preserves the provider default). Supported values are model-specific and discovered from Models.dev metadata.
 - `reasoning_effort_overrides` - ordered model regex/effort pairs. The first matching rule replaces the configured/session default for that model; `default` omits the request parameter. Explicit CLI `-r` and `!r` choices take precedence and are persisted with the session.
@@ -202,7 +202,7 @@ Key design boundaries:
 - When no cache exists and fetch fails, Ch continues normally with metadata unavailable.
 - `models_dev_enabled: false` disables Models.dev network fetches; only existing disk or in-memory catalog data is used. Provider API requests are unaffected.
 - Ch never uses remote API URLs, headers, or request-body definitions from the catalog. `reasoning`, `reasoning_options`, input `modalities`, and context `limit` fields are used for capability/context decisions. `cost` fields provide estimates for verbose stats and `/state` session cost when provider-reported cost is absent. Quiet accounting uses existing cache only; verbose accounting may refresh it. Price pointers distinguish missing rates from explicitly free tokens.
-- `reasoning: true` in Models.dev does not mean slow, non-streaming, or large. It must not change Ch's loading-animation behavior (that is controlled by `slow_model_patterns`).
+- `reasoning: true` in Models.dev does not mean slow, non-streaming, or large. It must not change Ch's loading-animation or streaming behavior.
 
 Provider name aliases (Ch platform key to Models.dev provider ID):
 

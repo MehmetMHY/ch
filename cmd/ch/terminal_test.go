@@ -24,8 +24,15 @@ import (
 // These tests use the actual CLI in a PTY and interpret its ANSI output. Merely
 // checking Readline's returned string cannot detect cursor/erase corruption.
 func TestVerboseInteractiveTerminal(t *testing.T) {
+	t.Run("visible reasoning", func(t *testing.T) { testVerboseInteractiveTerminal(t, true) })
+	t.Run("hidden reasoning", func(t *testing.T) { testVerboseInteractiveTerminal(t, false) })
+}
+
+func testVerboseInteractiveTerminal(t *testing.T, showThinking bool) {
 	home := t.TempDir()
 	requests := make(chan struct{}, 4)
+	releaseReasoning := make(chan struct{})
+	releaseAnswer := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload struct {
 			Model string `json:"model"`
@@ -35,6 +42,22 @@ func TestVerboseInteractiveTerminal(t *testing.T) {
 		}
 		requests <- struct{}{}
 		w.Header().Set("Content-Type", "text/event-stream")
+		if payload.Model == "test-model" {
+			if showThinking {
+				select {
+				case <-releaseReasoning:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"reasoning\":\"REASONING\"}}]}\n\n")
+			w.(http.Flusher).Flush()
+			select {
+			case <-releaseAnswer:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ANSWER\"}}]}\n\n")
 		if payload.Model == "test-model" {
 			fmt.Fprint(w, "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":10,\"completion_tokens\":5}}\n\n")
@@ -43,6 +66,7 @@ func TestVerboseInteractiveTerminal(t *testing.T) {
 	}))
 	defer server.Close()
 	writeChConfig(t, home, map[string]any{
+		"show_thinking":      showThinking,
 		"models_dev_enabled": false,
 		"platforms":          map[string]any{"ollama": map[string]any{"name": "ollama", "base_url": server.URL + "/v1"}},
 	})
@@ -103,10 +127,21 @@ func TestVerboseInteractiveTerminal(t *testing.T) {
 	}
 	waitFor(func(s string) bool { return strings.HasSuffix(s, "user:") })
 	send("hello\r")
+	waitFor(func(s string) bool { return strings.Contains(s, "loading...") })
+	if showThinking {
+		close(releaseReasoning)
+		waitFor(func(s string) bool {
+			return strings.Contains(s, "REASONING") && !strings.Contains(s, "loading...")
+		})
+	}
+	close(releaseAnswer)
 	first := waitFor(func(s string) bool {
 		return strings.Contains(s, stateTestRow("total requests", "1")) && strings.HasSuffix(s, "user:")
 	})
 	answer := strings.Index(first, "ANSWER")
+	if strings.Contains(first, "loading...") || strings.Contains(first, "REASONING") != showThinking {
+		t.Fatal(first)
+	}
 	stats := strings.Index(first, "request:")
 	if answer < 0 || stats < answer || !strings.Contains(first, stateTestRow("input tokens", "10")) || !strings.Contains(first, stateTestRow("output tokens", "5")) {
 		t.Fatal(first)

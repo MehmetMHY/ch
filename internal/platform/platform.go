@@ -218,6 +218,11 @@ func (m *Manager) SendSilentChatRequestWithContext(ctx context.Context, messages
 
 // SendChatRequest sends a chat request to the current platform
 func (m *Manager) SendChatRequest(messages []types.ChatMessage, model string, streamingCancel *func(), isStreaming *bool) (string, error) {
+	return m.SendChatRequestWithOutputHook(messages, model, streamingCancel, isStreaming, nil)
+}
+
+// SendChatRequestWithOutputHook calls beforeOutput once before printing streamed output.
+func (m *Manager) SendChatRequestWithOutputHook(messages []types.ChatMessage, model string, streamingCancel *func(), isStreaming *bool, beforeOutput func()) (string, error) {
 	openaiMessages, err := m.buildChatMessages(messages, model)
 	if err != nil {
 		return "", err
@@ -228,7 +233,7 @@ func (m *Manager) SendChatRequest(messages []types.ChatMessage, model string, st
 		return response, m.imageRequestError(messages, err)
 	}
 
-	response, err := m.sendStreamingRequest(openaiMessages, model, streamingCancel, isStreaming)
+	response, err := m.sendStreamingRequest(openaiMessages, model, streamingCancel, isStreaming, beforeOutput)
 	return response, m.imageRequestError(messages, err)
 }
 
@@ -714,7 +719,7 @@ func (m *Manager) sendNonStreamingRequest(openaiMessages []openai.ChatCompletion
 	return "", fmt.Errorf("no response content")
 }
 
-func (m *Manager) sendStreamingRequest(openaiMessages []openai.ChatCompletionMessage, model string, streamingCancel *func(), isStreaming *bool) (string, error) {
+func (m *Manager) sendStreamingRequest(openaiMessages []openai.ChatCompletionMessage, model string, streamingCancel *func(), isStreaming *bool, beforeOutput func()) (string, error) {
 	req := openai.ChatCompletionRequest{
 		Model:    model,
 		Messages: openaiMessages,
@@ -765,6 +770,19 @@ func (m *Manager) sendStreamingRequest(openaiMessages []openai.ChatCompletionMes
 
 	wasReasoning := false
 	lastReasoningEndsWithNewline := false
+	emit := func(part streamTextPart) {
+		if part.text == "" || (part.reasoning && !m.config.ShowThinking) {
+			return
+		}
+		if beforeOutput != nil {
+			beforeOutput()
+			beforeOutput = nil
+		}
+		m.printStreamPart(part, &wasReasoning, &lastReasoningEndsWithNewline)
+		if !part.reasoning {
+			response.WriteString(part.text)
+		}
+	}
 
 	for {
 		rawBytes, err := stream.RecvRaw()
@@ -789,26 +807,23 @@ func (m *Manager) sendStreamingRequest(openaiMessages []openai.ChatCompletionMes
 
 		if reasoning != "" {
 			thinkParser.MarkStructuredReasoning()
-			m.printStreamPart(streamTextPart{text: reasoning, reasoning: true}, &wasReasoning, &lastReasoningEndsWithNewline)
+			emit(streamTextPart{text: reasoning, reasoning: true})
 		}
 
 		if delta.Content != "" {
 			for _, part := range thinkParser.Process(delta.Content) {
-				m.printStreamPart(part, &wasReasoning, &lastReasoningEndsWithNewline)
-				if !part.reasoning {
-					response.WriteString(part.text)
-				}
+				emit(part)
 			}
 		}
 	}
 
 	for _, part := range thinkParser.Flush() {
-		m.printStreamPart(part, &wasReasoning, &lastReasoningEndsWithNewline)
-		if !part.reasoning {
-			response.WriteString(part.text)
-		}
+		emit(part)
 	}
 
+	if beforeOutput != nil {
+		beforeOutput()
+	}
 	fmt.Println()
 	complete = ctx.Err() == nil
 	return response.String(), nil
@@ -967,24 +982,18 @@ func maxPartialMarkerSuffix(text, marker string) int {
 }
 
 func (m *Manager) printStreamPart(part streamTextPart, wasReasoning *bool, lastReasoningEndsWithNewline *bool) {
-	if part.text == "" {
-		return
-	}
-
 	if part.reasoning {
 		*wasReasoning = true
 		*lastReasoningEndsWithNewline = strings.HasSuffix(part.text, "\n")
-		if m.config.ShowThinking {
-			if m.config.IsPipedOutput {
-				fmt.Print(part.text)
-			} else {
-				fmt.Print("\033[90m" + part.text + "\033[0m")
-			}
+		if m.config.IsPipedOutput {
+			fmt.Print(part.text)
+		} else {
+			fmt.Print("\033[90m" + part.text + "\033[0m")
 		}
 		return
 	}
 
-	if *wasReasoning && !*lastReasoningEndsWithNewline && m.config.ShowThinking {
+	if *wasReasoning && !*lastReasoningEndsWithNewline {
 		fmt.Println()
 	}
 	*wasReasoning = false

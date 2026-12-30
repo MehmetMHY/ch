@@ -158,6 +158,8 @@ func (t *Terminal) ShowHelp() {
 	fmt.Println("  ch \"what is AI?\"")
 	fmt.Println("  ch -l screenshot.png \"Explain this screenshot\"")
 	fmt.Println("")
+	fmt.Println("On terminals, loading... appears after 300 ms until the first visible response.")
+	fmt.Println("")
 
 	// Dynamically generate platforms list
 	var platforms []string
@@ -402,16 +404,15 @@ func (t *Terminal) ShowLoadingAnimation(message string, done chan bool) {
 		return
 	}
 	chars := []string{"⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "⣷", "⠁", "⠂", "⠄", "⡀", "⢀", "⠠", "⠐", "⠈"}
-	i := 0
-	for {
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for i := 0; ; i = (i + 1) % len(chars) {
+		fmt.Printf("\r\033[93m%s %s\033[0m", chars[i], message)
 		select {
 		case <-done:
 			fmt.Print("\r\033[K")
 			return
-		default:
-			fmt.Printf("\r\033[93m%s %s\033[0m", chars[i], message)
-			i = (i + 1) % len(chars)
-			time.Sleep(100 * time.Millisecond)
+		case <-ticker.C:
 		}
 	}
 }

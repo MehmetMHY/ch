@@ -861,7 +861,7 @@ func processDirectQuery(query string, chatManager *chat.Manager, platformManager
 
 	chatManager.AddUserMessage(query)
 
-	response, err := sendChatRequest(chatManager, platformManager, terminal, state, "")
+	response, err := sendChatRequest(chatManager, platformManager, terminal, state)
 	if err != nil {
 		chatManager.RemovePendingUserMessage(query)
 		if err.Error() == "request was interrupted" {
@@ -1059,7 +1059,7 @@ func runInteractiveMode(chatManager *chat.Manager, platformManager *platformpkg.
 
 		chatManager.AddUserMessage(input)
 
-		response, err := sendChatRequest(chatManager, platformManager, terminal, state, "thinking")
+		response, err := sendChatRequest(chatManager, platformManager, terminal, state)
 
 		if err != nil {
 			chatManager.RemovePendingUserMessage(input)
@@ -1315,7 +1315,7 @@ func handleSpecialCommandsInternal(input string, chatManager *chat.Manager, plat
 
 		chatManager.AddUserMessage(userInput)
 
-		response, err := sendChatRequest(chatManager, platformManager, terminal, state, "Thinking")
+		response, err := sendChatRequest(chatManager, platformManager, terminal, state)
 
 		if err != nil {
 			chatManager.RemovePendingUserMessage(userInput)
@@ -1538,7 +1538,7 @@ func handleSpecialCommandsInternal(input string, chatManager *chat.Manager, plat
 
 		chatManager.AddUserMessage(fullInput)
 
-		response, err := sendChatRequest(chatManager, platformManager, terminal, state, "Thinking")
+		response, err := sendChatRequest(chatManager, platformManager, terminal, state)
 
 		if err != nil {
 			chatManager.RemovePendingUserMessage(fullInput)
@@ -2154,22 +2154,24 @@ func splitByDelimiters(input string) []string {
 
 // sendChatRequest shares answer/stats ordering across direct, interactive,
 // editor, multiline, and loaded-context prompts. Stats never enter chat history.
-func sendChatRequest(chatManager *chat.Manager, platformManager *platformpkg.Manager, terminal *ui.Terminal, state *types.AppState, loadingLabel string) (string, error) {
-	var loadingDone chan bool
-	var loadingStopped chan struct{}
-	if loadingLabel != "" && platformManager.IsReasoningModel(chatManager.GetCurrentModel()) {
-		loadingDone = make(chan bool)
-		loadingStopped = make(chan struct{})
-		go func() {
-			terminal.ShowLoadingAnimation(loadingLabel, loadingDone)
-			close(loadingStopped)
-		}()
+func sendChatRequest(chatManager *chat.Manager, platformManager *platformpkg.Manager, terminal *ui.Terminal, state *types.AppState) (string, error) {
+	stopLoading := func() {}
+	if !state.Config.IsPipedOutput {
+		done := make(chan bool)
+		stopped := make(chan struct{})
+		timer := time.AfterFunc(300*time.Millisecond, func() {
+			terminal.ShowLoadingAnimation("loading...", done)
+			close(stopped)
+		})
+		stopLoading = sync.OnceFunc(func() {
+			if !timer.Stop() {
+				close(done)
+				<-stopped // Finish erasing the spinner before printing any output.
+			}
+		})
 	}
-	response, err := platformManager.SendChatRequest(chatManager.GetMessages(), chatManager.GetCurrentModel(), &state.StreamingCancel, &state.IsStreaming)
-	if loadingDone != nil {
-		loadingDone <- true
-		<-loadingStopped
-	}
+	response, err := platformManager.SendChatRequestWithOutputHook(chatManager.GetMessages(), chatManager.GetCurrentModel(), &state.StreamingCancel, &state.IsStreaming, stopLoading)
+	stopLoading()
 	if err == nil && platformManager.IsReasoningModel(chatManager.GetCurrentModel()) {
 		if state.Config.IsPipedOutput {
 			fmt.Println(response)
@@ -2190,7 +2192,7 @@ func handleFlagWithPrompt(chatManager *chat.Manager, platformManager *platformpk
 
 	chatManager.AddUserMessage(combinedMessage)
 
-	response, err := sendChatRequest(chatManager, platformManager, terminal, state, "thinking")
+	response, err := sendChatRequest(chatManager, platformManager, terminal, state)
 
 	if err != nil {
 		chatManager.RemovePendingUserMessage(combinedMessage)

@@ -300,6 +300,8 @@ Since **Ollama** runs locally, no API key is required.
 
 ### Basic Usage
 
+Across all providers, Ch shows `loading...` in the terminal if a chat request takes 300 ms to produce visible output. The animation clears before the first visible reasoning text or answer. With `show_thinking: false`, it stays until the answer starts. Models matching `slow_model_patterns` still return the full answer at once. Redirected and piped output never includes the animation.
+
 ```bash
 # interactive mode
 ch

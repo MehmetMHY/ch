@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/MehmetMHY/ch/internal/chat"
 	chconfig "github.com/MehmetMHY/ch/internal/config"
@@ -66,6 +67,8 @@ func TestVerboseCLI(t *testing.T) {
 				usage := `,"usage":{"prompt_tokens":30,"completion_tokens":7,"cost":0.0123}`
 				if tc.missing {
 					usage = ""
+					// Redirected output stays clean even past the spinner delay.
+					time.Sleep(350 * time.Millisecond)
 				}
 				if tc.slow {
 					w.Header().Set("Content-Type", "application/json")
