@@ -656,15 +656,15 @@ YouTube (Google) regularly changes its site and restrictions on automated access
 
 Ch explicitly configures yt-dlp to use [Node.js](https://nodejs.org/) as its JavaScript runtime and enables the EJS challenge solver download from GitHub. Install Node.js 22 or newer and make sure the `node` executable is on `PATH` when starting Ch. The installer checks for Node.js and attempts to install it as an optional dependency, but a system package repository may only provide an older release. In that case, install a current version from [nodejs.org](https://nodejs.org/). Check with `node --version`. Use a recent yt-dlp release that supports `--js-runtimes` and `--remote-components`; the installer warns if those options are not listed by the installed yt-dlp. The standard installer does not upgrade already-installed tools, but `./install.sh -R` does.
 
-The EJS solver script is downloaded by yt-dlp from GitHub when needed, so GitHub access may be required. You can test the same setup directly with yt-dlp:
+The EJS solver script is downloaded by yt-dlp from GitHub when needed, so GitHub access may be required. To test a video's original English automatic captions directly:
 
 ```sh
 yt-dlp --js-runtimes node --remote-components ejs:github \
-  --write-subs --write-auto-subs --sub-langs 'en.*,en' --sub-format srt --skip-download \
+  --no-playlist --write-auto-subs --sub-langs en-orig --sub-format srt --skip-download \
   'https://www.youtube.com/watch?v=VIDEO_ID'
 ```
 
-Ch requests manual and auto-generated English tracks. If yt-dlp returns multiple English SRT files, Ch prefers the exact `en` track, then `en-orig`, then other English variants. If there are no English subtitles, Ch cannot provide a transcript. EJS/runtime warnings are separate from HTTP 429 errors. For more details, see the current [`yt-dlp` EJS guidance](https://github.com/yt-dlp/yt-dlp/wiki/EJS).
+Ch uses the video metadata to select one English SRT track before downloading. It prefers manual English captions, then automatic `en-orig`, `en`, and other English variants, in that order. If the first track fails or contains no usable text, Ch can try one alternative within the same 30-second subtitle timeout. It stops on HTTP 429. Without an English SRT track, Ch returns metadata alone with a diagnostic. EJS/runtime warnings are separate from HTTP 429 errors. For more details, see the current [`yt-dlp` EJS guidance](https://github.com/yt-dlp/yt-dlp/wiki/EJS).
 
 #### `-w` flag (Web Search)
 

@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -147,7 +148,7 @@ func (t *Terminal) ShowHelp() {
 	fmt.Printf("  %-18s %s\n", "-r effort", "set reasoning effort (low, medium, high, or default to omit)")
 	fmt.Printf("  %-18s %s\n", "-l file/url", "load file or scrape URL; images are sent natively with a prompt")
 	fmt.Printf("  %-18s %s\n", "-w query", "web search")
-	fmt.Printf("  %-18s %s\n", "-s url", "scrape URL")
+	fmt.Printf("  %-18s %s\n", "-s url", "scrape URL; YouTube includes English captions when available")
 	fmt.Printf("  %-18s %s\n", "--save", "save -s content and print generated file path(s)")
 	fmt.Printf("  %-18s %s\n", "-e, --export", "export code blocks")
 	fmt.Printf("  %-18s %s\n", "-t, --token file", "estimate token count for a file")
@@ -1599,7 +1600,7 @@ func (t *Terminal) scrapeYouTube(urlStr string) (string, error) {
 	result.WriteString("--- Metadata ---\n")
 	metadataCtx, metadataCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer metadataCancel()
-	metadataArgs := append(append([]string{}, ytDlpJSArgs...), "-j", urlStr)
+	metadataArgs := append(append([]string{}, ytDlpJSArgs...), "--no-playlist", "-j", urlStr)
 	metadataCmd := exec.CommandContext(metadataCtx, "yt-dlp", metadataArgs...) // #nosec G204 -- yt-dlp is intentionally invoked with a user-provided URL as a direct argument, not through a shell.
 	var metadataStderr bytes.Buffer
 	metadataCmd.Stderr = &metadataStderr
@@ -1617,6 +1618,15 @@ func (t *Terminal) scrapeYouTube(urlStr string) (string, error) {
 
 	// Get subtitles
 	result.WriteString("\n--- Subtitles ---\n")
+	tracks, err := englishSubtitleTracks(metadataOutput)
+	if err != nil {
+		fmt.Fprintf(&result, "Subtitles unavailable: cannot read caption metadata: %v\n", err)
+		return result.String(), nil
+	}
+	if len(tracks) == 0 {
+		result.WriteString("Subtitles unavailable: yt-dlp returned no English SRT subtitles.\n")
+		return result.String(), nil
+	}
 
 	tempDir, err := config.GetTempDir()
 	if err != nil {
@@ -1628,47 +1638,51 @@ func (t *Terminal) scrapeYouTube(urlStr string) (string, error) {
 		return "", fmt.Errorf("failed to create subtitle directory: %w", err)
 	}
 	defer os.RemoveAll(subtitleDir)
-	baseName := filepath.Join(subtitleDir, "subtitles")
-
-	// Download subtitles with 30 second timeout
+	// Share the timeout across the preferred track and at most one fallback.
 	subtitleCtx, subtitleCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer subtitleCancel()
-	subtitleArgs := append(append([]string{}, ytDlpJSArgs...), "--quiet", "--skip-download",
-		"--write-subs", "--write-auto-subs", "--sub-langs", "en.*,en", "--sub-format", "srt",
-		"-o", baseName+".%(ext)s", urlStr)
-	subtitleCmd := exec.CommandContext(subtitleCtx, "yt-dlp", subtitleArgs...) // #nosec G204 -- yt-dlp is intentionally invoked with a user-provided URL as direct arguments, not through a shell.
-
-	var subtitleStderr bytes.Buffer
-	subtitleCmd.Stderr = &subtitleStderr
-	if err := subtitleCmd.Run(); err != nil {
-		if subtitleCtx.Err() == context.DeadlineExceeded {
-			result.WriteString("Subtitles unavailable: command timed out after 30 seconds.\n")
-		} else {
-			result.WriteString(fmt.Sprintf("Subtitles unavailable: %v\n", youtubeCommandError(err, subtitleStderr.String())))
+	var failures []string
+	for i, track := range tracks[:min(len(tracks), 2)] {
+		base := filepath.Join(subtitleDir, fmt.Sprintf("subtitles%d", i))
+		source := []string{"--write-subs", "--no-write-auto-subs"}
+		if track.auto {
+			source = []string{"--write-auto-subs", "--no-write-subs"}
 		}
-		return result.String(), nil
-	}
+		args := append(slices.Clone(ytDlpJSArgs), source...)
+		args = append(args, "--quiet", "--skip-download", "--sub-langs", track.language,
+			"--sub-format", "srt", "--part", "-o", base+".%(ext)s", "--load-info-json", "-")
+		cmd := exec.CommandContext(subtitleCtx, "yt-dlp", args...) // #nosec G204 -- validated language code and direct arguments.
+		cmd.Stdin = bytes.NewReader(metadataOutput)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		runErr := cmd.Run()
 
-	matches, err := filepath.Glob(baseName + "*.srt")
-	if err != nil {
-		return "", fmt.Errorf("failed to find YouTube subtitles: %w", err)
+		// yt-dlp may exit nonzero after completing a track. Never read .part files.
+		data, readErr := os.ReadFile(base + "." + track.language + ".srt") // #nosec G304 -- private directory and validated language code.
+		transcript := compactSRT(string(data))
+		if readErr == nil && transcript != "" {
+			result.WriteString(transcript)
+			return result.String(), nil
+		}
+		var detail string
+		switch {
+		case subtitleCtx.Err() != nil:
+			detail = "command timed out after 30 seconds."
+		case runErr != nil:
+			detail = youtubeCommandError(runErr, stderr.String()).Error()
+		case os.IsNotExist(readErr):
+			detail = "yt-dlp returned no English SRT subtitles."
+		case readErr != nil:
+			detail = "failed to read subtitle file: " + readErr.Error()
+		default:
+			detail = "the English subtitle file is empty or invalid."
+		}
+		failures = append(failures, track.language+": "+detail)
+		if subtitleCtx.Err() != nil || strings.Contains(stderr.String(), "429") {
+			break
+		}
 	}
-	subtitlePath := selectEnglishSubtitle(baseName, matches)
-	if subtitlePath == "" {
-		result.WriteString("Subtitles unavailable: yt-dlp returned no English SRT subtitles.\n")
-		return result.String(), nil
-	}
-	srtContent, err := os.ReadFile(subtitlePath) // #nosec G304 -- subtitlePath is selected from a glob under Ch's isolated temp directory.
-	if err != nil {
-		result.WriteString(fmt.Sprintf("Subtitles unavailable: failed to read subtitle file: %v\n", err))
-		return result.String(), nil
-	}
-	transcript := compactSRT(string(srtContent))
-	if strings.TrimSpace(transcript) == "" {
-		result.WriteString("Subtitles unavailable: the English subtitle file is empty.\n")
-	} else {
-		result.WriteString(transcript)
-	}
+	fmt.Fprintf(&result, "Subtitles unavailable: %s\n", strings.Join(failures, "; "))
 
 	return result.String(), nil
 }

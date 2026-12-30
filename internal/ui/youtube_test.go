@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -16,6 +17,11 @@ while [ "$#" -gt 0 ]; do
     printf '%s\n' "$1" >> "$YOUTUBE_TEST_ARGS_LOG"
     case "$1" in
         -j) metadata=1 ;;
+        --sub-langs)
+            shift
+            lang="$1"
+            printf '%s\n' "$lang" >> "$YOUTUBE_TEST_ARGS_LOG"
+            ;;
         -o)
             shift
             printf '%s\n' "$1" >> "$YOUTUBE_TEST_ARGS_LOG"
@@ -29,24 +35,26 @@ if [ "$metadata" = 1 ]; then
         printf '%s\n' 'ERROR: Sign in to confirm you are not a bot' >&2
         exit 1
     fi
-    printf '%s\n' '{"title": "Test video", "duration": 903}'
+    printf '%s\n' '{"title": "Test video", "duration": 903, "automatic_captions":{"en":[{"ext":"srt"}],"en-orig":[{"ext":"srt"}]}}'
     exit 0
 fi
-output="$output_base.en.srt"
+grep -q 'Test video' || exit 2
+output="$output_base.$lang.srt"
 case "$YOUTUBE_TEST_MODE" in
     rate-limit)
-        printf '%s' 'partial download' > "$output.part"
-        printf '%s\n' "ERROR: Unable to download video subtitles for 'en': HTTP Error 429: Too Many Requests" >&2
+        printf '1\n00:00:00,160 --> 00:00:04,880\npartial download\n' > "$output.part"
+        printf '%s\n' "ERROR: Unable to download video subtitles for '$lang': HTTP Error 429: Too Many Requests" >&2
         exit 1
         ;;
     missing) exit 0 ;;
     empty) printf '\n' > "$output" ;;
     unreadable) mkdir "$output" ;;
     exit-only) exit 1 ;;
-    success)
+    success|completed-error|fallback)
+        if [ "$YOUTUBE_TEST_MODE" = fallback ] && [ "$lang" = en-orig ]; then exit 1; fi
         printf '1\n00:00:00,160 --> 00:00:04,880\n>> Hello world.\n' > "$output"
-        printf '1\n00:00:00,160 --> 00:00:04,880\nOriginal English variant.\n' > "$output_base.en-orig.srt"
         printf '%s' 'extra temporary file' > "$output.part"
+        if [ "$YOUTUBE_TEST_MODE" = completed-error ]; then exit 1; fi
         ;;
 esac
 `
@@ -56,6 +64,8 @@ esac
 		wantErr bool
 	}{
 		{"success", "00:00:00 - 00:00:04\n>> Hello world.", false},
+		{"completed-error", ">> Hello world.", false},
+		{"fallback", ">> Hello world.", false},
 		{"rate-limit", "HTTP Error 429: Too Many Requests", false},
 		{"missing", "yt-dlp returned no English SRT subtitles", false},
 		{"empty", "the English subtitle file is empty", false},
@@ -89,22 +99,27 @@ esac
 			if !strings.Contains(got, "title: Test video") || !strings.Contains(got, tt.want) {
 				t.Fatalf("expected metadata and %q, got %q", tt.want, got)
 			}
-			if tt.mode != "success" && !strings.Contains(got, "Subtitles unavailable:") {
-				t.Fatalf("missing subtitle failure diagnostic: %q", got)
-			}
-			if tt.mode == "success" && strings.Contains(got, "Original English variant.") {
-				t.Fatalf("selected a lower-priority English subtitle variant: %q", got)
+			success := tt.mode == "success" || tt.mode == "completed-error" || tt.mode == "fallback"
+			if strings.Contains(got, "Subtitles unavailable:") == success {
+				t.Fatalf("unexpected subtitle status: %q", got)
 			}
 			args, err := os.ReadFile(os.Getenv("YOUTUBE_TEST_ARGS_LOG"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, flag := range []string{"--js-runtimes\nnode\n", "--remote-components\nejs:github\n"} {
-				if count := strings.Count(string(args), flag); count != 2 {
-					t.Fatalf("expected %q in both yt-dlp calls, found %d times in:\n%s", flag, count, args)
+			calls := 3
+			if tt.mode == "success" || tt.mode == "completed-error" || tt.mode == "rate-limit" {
+				calls = 2
+			}
+			for _, flag := range []string{"---CALL---", "--js-runtimes\nnode\n", "--remote-components\nejs:github\n"} {
+				if count := strings.Count(string(args), flag); count != calls {
+					t.Fatalf("expected %q %d times, found %d times in:\n%s", flag, calls, count, args)
 				}
 			}
-			for _, flag := range []string{"--write-subs\n", "--write-auto-subs\n", "--sub-langs\nen.*,en\n", "--sub-format\nsrt\n"} {
+			if strings.Contains(string(args), "--sub-langs\nen\n") != (calls == 3) {
+				t.Fatalf("unexpected fallback: %s", args)
+			}
+			for _, flag := range []string{"--no-write-subs\n", "--write-auto-subs\n", "--sub-langs\nen-orig\n", "--sub-format\nsrt\n", "--load-info-json\n-\n"} {
 				if !strings.Contains(string(args), flag) {
 					t.Fatalf("subtitle invocation missing %q:\n%s", flag, args)
 				}
@@ -183,53 +198,15 @@ func TestSaveScrape(t *testing.T) {
 	}
 }
 
-func TestSelectEnglishSubtitle(t *testing.T) {
-	baseName := filepath.Join("tmp", "subtitles")
-	tests := []struct {
-		name    string
-		matches []string
-		want    string
-	}{
-		{name: "no matches"},
-		{
-			name: "exact English before original and regional variants",
-			matches: []string{
-				filepath.Join("tmp", "subtitles.en-US.srt"),
-				filepath.Join("tmp", "subtitles.en-orig.srt"),
-				filepath.Join("tmp", "subtitles.en.srt"),
-			},
-			want: filepath.Join("tmp", "subtitles.en.srt"),
-		},
-		{
-			name: "original before regional English",
-			matches: []string{
-				filepath.Join("tmp", "subtitles.en-GB.srt"),
-				filepath.Join("tmp", "subtitles.en-orig.srt"),
-			},
-			want: filepath.Join("tmp", "subtitles.en-orig.srt"),
-		},
-		{
-			name: "stable regional fallback",
-			matches: []string{
-				filepath.Join("tmp", "subtitles.en-US.srt"),
-				filepath.Join("tmp", "subtitles.en-GB.srt"),
-			},
-			want: filepath.Join("tmp", "subtitles.en-GB.srt"),
-		},
-		{
-			name: "rejects non-English tracks",
-			matches: []string{
-				filepath.Join("tmp", "subtitles.fr.srt"),
-			},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := selectEnglishSubtitle(baseName, tt.matches); got != tt.want {
-				t.Fatalf("selectEnglishSubtitle() = %q, want %q", got, tt.want)
-			}
-		})
+func TestEnglishSubtitleTracks(t *testing.T) {
+	got, err := englishSubtitleTracks([]byte(`{
+		"subtitles":{"en-US":[{"ext":"srt"}],"en-GB":[{"ext":"srt"}],"en":[{"ext":"srt"}]},
+		"automatic_captions":{"en":[{"ext":"srt"},{"ext":"srt"}],"en-orig":[{"ext":"vtt"},{"ext":"srt"}],
+			"en-CA":[{"ext":"srt"}],"fr":[{"ext":"srt"}],"en.*":[{"ext":"srt"}],"en-AU":[{"ext":"vtt"}]}
+	}`))
+	want := []subtitleTrack{{"en", false}, {"en-GB", false}, {"en-US", false}, {"en-orig", true}, {"en", true}, {"en-CA", true}}
+	if err != nil || !slices.Equal(got, want) {
+		t.Fatalf("tracks = %v, %v; want %v", got, err, want)
 	}
 }
 
@@ -239,6 +216,15 @@ func TestCompactSRT(t *testing.T) {
 		in   string
 		want string
 	}{
+		{
+			name: "timestamp without text",
+			in:   "1\n00:00:00,160 --> 00:00:04,880\n",
+		},
+		{
+			name: "spoken number",
+			in:   "1\n00:00:00,160 --> 00:00:04,880\n2026\n",
+			want: "00:00:00 - 00:00:04\n2026\n",
+		},
 		{
 			name: "empty input",
 			in:   "",

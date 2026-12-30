@@ -1,10 +1,10 @@
 package ui
 
 import (
+	"encoding/json"
 	"fmt"
-	"path/filepath"
-	"sort"
-	"strconv"
+	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -17,51 +17,68 @@ func youtubeCommandError(err error, stderr string) error {
 	return fmt.Errorf("%w: %s", err, detail)
 }
 
-// selectEnglishSubtitle prefers the exact English track, then YouTube's
-// original-English track, followed by other English variants. Sorting within
-// each priority keeps selection stable when yt-dlp returns multiple tracks.
-func selectEnglishSubtitle(baseName string, matches []string) string {
-	if len(matches) == 0 {
-		return ""
-	}
+type subtitleTrack struct {
+	language string
+	auto     bool
+}
 
-	ordered := append([]string(nil), matches...)
-	priority := func(path string) int {
-		name := filepath.Base(path)
-		name = strings.TrimPrefix(name, filepath.Base(baseName)+".")
-		language := strings.TrimSuffix(name, filepath.Ext(name))
-		language = strings.ToLower(language)
+// yt-dlp treats --sub-langs as a list of regular expressions. Only accept
+// literal language codes that are also safe as filename components.
+var englishCode = regexp.MustCompile(`(?i)^en([-_][a-z0-9]+)*$`)
+
+func englishSubtitleTracks(metadata []byte) ([]subtitleTrack, error) {
+	type formats map[string][]struct{ Ext string }
+	var info struct {
+		Manual formats `json:"subtitles"`
+		Auto   formats `json:"automatic_captions"`
+	}
+	if err := json.Unmarshal(metadata, &info); err != nil {
+		return nil, err
+	}
+	var tracks []subtitleTrack
+	for i, group := range []formats{info.Manual, info.Auto} {
+		for lang, choices := range group {
+			if !englishCode.MatchString(lang) {
+				continue
+			}
+			for _, choice := range choices {
+				if choice.Ext == "srt" {
+					tracks = append(tracks, subtitleTrack{lang, i == 1})
+					break
+				}
+			}
+		}
+	}
+	// Manual captions first. Generic automatic "en" can be a translation.
+	rank := func(t subtitleTrack) int {
 		switch {
-		case language == "en":
+		case !t.auto && t.language == "en":
 			return 0
-		case language == "en-orig":
+		case !t.auto:
 			return 1
-		case strings.HasPrefix(language, "en-") || strings.HasPrefix(language, "en_"):
+		case t.language == "en-orig":
 			return 2
-		case strings.HasPrefix(language, "en"):
+		case t.language == "en":
 			return 3
 		default:
 			return 4
 		}
 	}
-	sort.Slice(ordered, func(i, j int) bool {
-		left, right := priority(ordered[i]), priority(ordered[j])
-		if left != right {
-			return left < right
+	slices.SortFunc(tracks, func(a, b subtitleTrack) int {
+		if d := rank(a) - rank(b); d != 0 {
+			return d
 		}
-		return ordered[i] < ordered[j]
+		return strings.Compare(a.language, b.language)
 	})
-	if priority(ordered[0]) == 4 {
-		return ""
-	}
-
-	return ordered[0]
+	return tracks, nil
 }
+
+var srtTiming = regexp.MustCompile(`^\d{2,}:\d\d:\d\d(,\d+)?\s+-->\s+\d{2,}:\d\d:\d\d(,\d+)?`)
 
 // compactSRT strips yt-dlp's SRT chrome to cut token usage without altering the
 // transcript text itself. Per cue it:
 //
-//  1. Drops the cue index (a line that is a pure integer).
+//  1. Drops cue indices outside timed text, preserving spoken numbers.
 //  2. Drops the millisecond portion of each timestamp (everything after the comma)
 //     and shortens " --> " to " - ".
 //  3. Drops blank lines.
@@ -73,31 +90,34 @@ func selectEnglishSubtitle(baseName string, matches []string) string {
 func compactSRT(srt string) string {
 	var out strings.Builder
 	out.Grow(len(srt))
+	var inCue, hasText bool
 
 	for _, line := range strings.Split(srt, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
-			continue
-		}
-
-		// Cue index: a line that is just a number.
-		if _, err := strconv.Atoi(line); err == nil {
+			inCue = false
 			continue
 		}
 
 		// Timestamp line: "00:00:00,160 --> 00:00:04,880"
 		// -> "00:00:00 - 00:00:04" (drop millis, shorten arrow).
-		if strings.Contains(line, "-->") {
+		if srtTiming.MatchString(line) {
+			inCue = true
 			out.WriteString(compactTimestampLine(line))
 			out.WriteByte('\n')
 			continue
 		}
 
 		// Any other line (subtitle text, ">>" speaker markers, etc.): verbatim.
-		out.WriteString(line)
-		out.WriteByte('\n')
+		if inCue {
+			hasText = true
+			out.WriteString(line)
+			out.WriteByte('\n')
+		}
 	}
-
+	if !hasText {
+		return ""
+	}
 	return out.String()
 }
 
